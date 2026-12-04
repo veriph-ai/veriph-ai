@@ -1,0 +1,5 @@
+# Keep every file byte-exact on checkout, on every platform.
+# Several data and test files are pinned by sha256. Git for Windows checks text files
+# out with CRLF line endings by default, which changed those bytes, so the pinned
+# hashes failed and the measured rates were refused.
+* -text

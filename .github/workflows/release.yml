@@ -1,0 +1,107 @@
+# Build the veriph-ai distribution and publish it to PyPI by trusted publishing.
+#
+# A published GitHub release publishes to PyPI. A manual run publishes to TestPyPI.
+# Neither job holds a token. PyPI trusts this repository, this file and the named
+# environment. The required reviewer is a setting of each environment on GitHub,
+# not of this file.
+#
+# Actions are pinned to full commit SHAs; the tag is in the comment beside each.
+#
+# The build job prints the commit and each file's sha256; the reviewer compares them with the
+# tested release candidate before approving the publish.
+
+name: release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the build tools
+        run: python -m pip install build==1.6.1 twine==7.0.0
+      - name: Build the sdist and the wheel
+        run: python -m build
+      - name: Check the distribution metadata
+        run: python -m twine check --strict dist/*
+      - name: Check the name, and the version against the release tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import email, glob, os, sys, zipfile
+          wheels = glob.glob("dist/*.whl")
+          if len(wheels) != 1:
+              sys.exit(f"expected one wheel, found {len(wheels)}")
+          with zipfile.ZipFile(wheels[0]) as z:
+              meta = [n for n in z.namelist() if n.endswith(".dist-info/METADATA")]
+              if len(meta) != 1:
+                  sys.exit(f"expected one METADATA, found {len(meta)}")
+              # The headers end at the first blank line; the description after it is not read.
+              fields = email.message_from_bytes(z.read(meta[0]))
+          if fields.get("Name") != "veriph-ai":
+              sys.exit(f"distribution name is {fields.get('Name')!r}, not 'veriph-ai'")
+          if os.environ["REF_TYPE"] == "tag":
+              tag = os.environ["REF_NAME"].removeprefix("v")
+              if fields.get("Version") != tag:
+                  sys.exit(f"version {fields.get('Version')!r} does not match tag {tag!r}")
+          print("ok", fields["Name"], fields["Version"])
+          PY
+      - name: Print the sha256 of each built file
+        run: |
+          echo "commit $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          cd dist
+          sha256sum -- * | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish-pypi:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/veriph-ai
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+
+  publish-testpypi:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/veriph-ai
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/

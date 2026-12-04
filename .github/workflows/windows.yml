@@ -1,0 +1,55 @@
+# Run the test suite on Windows, from a wheel built from the release tree.
+#
+# Windows x64, CPython 3.12, the platform veriph.ai supports on Windows. There is no
+# job for newer Pythons: veriph-ai requires Python below 3.13, so an install there
+# fails on that pin and marks the commit red without telling anything new.
+#
+# No secrets, no network beyond the install. The suite uses its fakes for CourtListener
+# and the model. Actions are pinned to full commit SHAs, as in release.yml.
+
+name: windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  suite:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          architecture: x64
+      # This repo holds the release tree itself; the tool that builds one is not in it.
+      # The wheel is built outside the checkout, so the suite sees no stray files.
+      - name: Build the wheel from the checkout
+        shell: pwsh
+        run: |
+          python -m pip install build==1.6.1
+          python -m build --wheel --outdir "$env:RUNNER_TEMP/dist" .
+      - name: Install the wheel, wheels only
+        shell: pwsh
+        run: |
+          $wheel = (Get-ChildItem "$env:RUNNER_TEMP/dist/*.whl").FullName
+          python -m pip install --only-binary=:all: "$wheel[mcp,dev,verifier,intake]"
+      # The code is under src/, which is not on the path, so `import beacon` is the wheel.
+      - name: Run the suite against the installed wheel
+        shell: pwsh
+        run: python -B -m pytest -p no:cacheprovider -rs --junitxml=junit-windows.xml tests
+      - name: Keep the junit file and the skip list
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: windows-suite
+          path: junit-windows.xml
+          if-no-files-found: error

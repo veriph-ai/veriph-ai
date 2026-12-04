@@ -1,0 +1,26 @@
+{
+ "cell": "Opus4.8|full",
+ "n_clean": 584,
+ "n_pos": 94,
+ "no_answer_clean": 3,
+ "question_sha256": "06abe1fc823a52ad3280e3927ee4d26ed77f09e05f67b5318943d00b6ac73738",
+ "row_base_commit": "e50c022",
+ "row_items_sha256": "419584c7d89ed7c641b2da654971bb45523ba61c4a60d15f3a542a94b5f3b8f1",
+ "source": "per-type.json",
+ "source_sha256": "4def45f580dab8c38dd5ddff92e0e0fec601fcdebd4456c4310868d33b3c70cf",
+ "types": {
+  "CONTRADICTED": {
+   "e1": 23,
+   "e2": 8
+  },
+  "NOT_ADDRESSED": {
+   "e1": 94,
+   "e2": 75
+  },
+  "OVERSTATED": {
+   "e1": 113,
+   "e2": 6
+  }
+ },
+ "verifier_model": "claude-opus-4-8"
+}

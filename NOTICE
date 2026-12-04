@@ -1,0 +1,11 @@
+Beacon (beacon-core)
+Copyright 2026 Michael Villarmia
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+src/beacon/production/loadfile.py, which is not in release 1, was ported from the author's eDiscovery Toolkit
+and is licensed here by its author under the Apache License, Version 2.0.
+
+Case-law data from CourtListener, a project of Free Law Project. Free Law Project did not produce, endorse or verify Beacon or its findings.
+
+Includes data from Wikidata (CC0 1.0): the labels and aliases in src/beacon/data/wikidata_aliases.json.

@@ -1,0 +1,196 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "veriph-ai"
+version = "1.0.0"
+description = "Independent verification layer for AI-generated legal work product"
+readme = "PYPI.md"
+# Capped at 3.12: fast-diff-match-patch (an eyecite dependency) ships no binary wheel for
+# Python 3.13 or later, so pip would build it from source and need a C++ compiler.
+# Lift the cap when it does.
+requires-python = ">=3.12,<3.13"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Michael Villarmia" }]
+keywords = ["legal", "verification", "ediscovery", "mcp", "citation"]
+
+dependencies = [
+    "pydantic>=2.9",
+    "httpx>=0.27",
+    # Free Law Project's citation parser — the same normalization CourtListener
+    # uses internally, so local keys and corpus keys agree by construction.
+    "eyecite>=2.6",
+]
+
+[project.optional-dependencies]
+verifier = ["anthropic>=0.40"]
+mcp = ["mcp>=2.3,<3"]  # mcp_server.py targets the mcp 2.x MCPServer API; 1.x's FastMCP is gone
+api = ["fastapi>=0.115", "uvicorn>=0.30"]
+# The hidden-text notice (off in release 1) reads rendered pixels (beacon.hidden_text). Poppler itself is NOT a
+# Python dependency: intake runs a separately installed, pinned build (BEACON_POPPLER_BIN).
+intake = ["pillow>=12.3"]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.6",
+]
+
+[project.urls]
+Homepage = "https://veriph.ai"
+Source = "https://github.com/veriph-ai/veriph-ai"
+
+[project.scripts]
+veriph-ai = "beacon.cli:main"
+# The earlier name of the same command, kept as an alias.
+beacon-verify = "beacon.cli:main"
+veriph-ai-mcp = "beacon.mcp_server:cli"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/beacon"]
+
+[tool.hatch.build.targets.sdist]
+exclude = [
+    "/docs/*-notes-*",
+    "/docs/*-notes.md",
+    "/docs/*-requirements-*",
+    "/docs/*-requirements.md",
+    "/AGENTS.md",
+    "/CLAUDE.md",
+    "/.claude*",
+    "/.agents*",
+    "/.obsidian",
+    "/NOTES.md",
+    "/FIX.md",
+    "/evals",
+    "/reports",
+    "/toolkit",
+    "/release",
+    "/scripts/build_release_tree.py",
+    "/tests/test_release_tree.py",
+    "/tests/test_release_tree_leave_out_check.py",
+    "/docs/OPEN-DECISION-name-mismatch-determination.md",
+    "/docs/JURISDICTION-V1-SCOPE.md",
+    "/tests/test_adverse_authority_detection.py",
+    "/tests/test_category_exactness.py",
+    "/tests/test_clean_quote_soundness.py",
+    "/tests/test_coverage_hole.py",
+    "/tests/test_detection_parity.py",
+    "/tests/test_entity_wire_worst_input.py",
+    "/tests/test_eval_reports_unregistered_arena_checks.py",
+    "/tests/test_every_builder_calls_the_guard.py",
+    "/tests/test_hedge_forces_abstain.py",
+    "/tests/test_holding_lexicon_copy.py",
+    "/tests/test_jev_gate_robustness.py",
+    "/tests/test_logprob_candidate_assertion.py",
+    "/tests/test_lephantomcite_loader_strip.py",
+    "/tests/test_na_gate_replay.py",
+    "/tests/test_never_asked_leaks_no_rate.py",
+    "/tests/test_no_field_is_a_constant.py",
+    "/tests/test_no_store_arm.py",
+    "/tests/test_p1_score.py",
+    "/tests/test_p1_score_clean_arm.py",
+    "/tests/test_path3_outcome_buckets.py",
+    "/tests/test_prediction_register.py",
+    "/tests/test_proposition_binding.py",
+    "/tests/test_reduction_invariant.py",
+    "/tests/test_review_page_hides_nothing.py",
+    "/tests/test_scope_bound.py",
+    "/tests/test_secondary_label_lives_in_the_source.py",
+    "/tests/test_spend_ceiling_and_foldin.py",
+    "/tests/test_tier_never_asked_is_disclosed.py",
+    "/tests/test_truncated_run_is_disclosed.py",
+    "/tests/test_verifier_basis_rerun.py",
+    "/tests/test_verify_article_quote_pairing.py",
+    "/tests/test_review_prompts.py",
+    "/tests/test_self_correction_guard.py",
+    "/tests/test_fixture_document_pins.py",
+    "/tests/test_fixture_guard_parallel_cites.py",
+    "/tests/test_stale_fixtures_and_tier.py",
+    "/tests/test_l_side_neutral_keys.py",
+    "/tests/test_the_holdout_seal_is_not_accidental.py",
+    "/src/beacon/filings.py",
+    "/src/beacon/production",
+    "/tests/test_filings.py",
+    "/tests/test_production_chunked.py",
+    "/tests/test_production_crosscheck.py",
+    "/tests/test_production_loadfile.py",
+    "/tests/test_production_natives_av.py",
+    "/tests/test_production_natives_models.py",
+    "/tests/test_production_natives_probe.py",
+    "/tests/test_production_natives_staging.py",
+    "/tests/test_production_natives_vad.py",
+    "/tests/test_production_record.py",
+    "/tests/test_production_render_check.py",
+    "/tests/test_production_spreadsheets.py",
+    "/tests/test_production_spreadsheets_without_openpyxl.py",
+    "/tests/test_production_store.py",
+    "/tests/test_spreadsheet_refusal_reason.py",
+    "/tests/test_left_out_declarations.py",
+    "/requirements-natives.txt",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# 🔴 THE SUITE'S RESULT DEPENDED ON WHICH ENTRY POINT INVOKED IT. Measured:
+# `.venv/bin/pytest tests/` failed test_the_tombstone_stays_deleted
+# with ModuleNotFoundError: No module named 'evals', while
+# `.venv/bin/python -m pytest tests/` passed 1170.
+#
+# Cause: that test imports `evals.citation_eval.harness.currency_screen`.
+# `evals/` is a namespace package, there was no root conftest.py, and no
+# pythonpath was set -- so the import resolved only when the repo root happened
+# to be on sys.path, which `python -m pytest` supplies from cwd and the pytest
+# binary does not.
+#
+# ⚠️ The FAILING form is the one a CI runner reaches for. A green local
+# `python -m pytest` was not evidence about a runner invoking `pytest` directly.
+# Same family as the editable-install trap: the code that runs is not always the
+# code you think you are pointing at, and nothing in a passing run says which.
+#
+# Pinned here rather than by an empty conftest.py, because this states the
+# property explicitly instead of relying on pytest's rootdir-insertion side
+# effect. `tests/test_entry_point_parity.py` asserts the two agree.
+pythonpath = ["."]
+asyncio_mode = "auto"
+filterwarnings = ["error::DeprecationWarning:beacon.*"]
+# Live-API tests are deselected by default. They are real contract checks against
+# CourtListener, but one spent 42s in rate-limit backoff, and a suite slow enough
+# to skip under pressure is a suite that does not run. The same properties are
+# asserted offline in test_resolution_path_parity.py; run `pytest -m live` to
+# check the contract against the real service.
+addopts = "-m 'not live'"
+markers = [
+    "live: hits the CourtListener API; deselected by default",
+    "private: needs the owner's private pattern file named by RELEASE_PRIVATE_PATTERNS; skipped without it",
+]
+
+[tool.ruff]
+line-length = 92
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["E501"]
+# Every text file Beacon opens names its encoding: on Windows the default is the
+# locale's code page, not UTF-8 (native Windows brief v2, C3). PLW1514 is a preview
+# rule; explicit-preview-rules turns on only the preview rules named here.
+extend-select = ["PLW1514"]
+preview = true
+explicit-preview-rules = true
+
+[tool.ruff.lint.per-file-ignores]
+# The encoding rule is for the shipped code only.
+"!src/**" = ["PLW1514"]
+# Reporter abbreviations and case names legitimately contain typographic
+# apostrophes ("F. App'x", "Nat'l"). Flagging them as ambiguous is noise.
+"src/beacon/extract.py" = ["RUF001"]
+# textutil deliberately contains the typographic characters it normalizes
+# (curly quotes, en/em dashes, thin and non-breaking spaces); flagging them
+# as "ambiguous" is exactly backwards here.
+"src/beacon/textutil.py" = ["RUF001", "RUF003"]
+"src/beacon/checks/quote_integrity.py" = ["RUF001", "RUF002"]
+"src/beacon/groundtruth/documents.py" = ["RUF001", "RUF002"]
+"tests/test_quote_integrity.py" = ["RUF001", "RUF002"]
+# Reporter strings in the benchmark corpus use typographic apostrophes.
+"evals/lephantomcite.py" = ["RUF001"]

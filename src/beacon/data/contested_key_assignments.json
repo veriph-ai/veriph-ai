@@ -1,0 +1,10 @@
+{
+ "file": "contested_key_assignments.tsv.gz",
+ "rows": 1088090,
+ "sha256": "758b3053356348eb6645dadde192f62b3dce01b25753aabd019ee8e948a3ecb6",
+ "source_store_snapshot": "f43181625d2db23e",
+ "citations_export": "citations-2026-06-30.csv.bz2",
+ "citations_export_sha256": "9b1f1481a0259273f0a673f05266fdf89049e3ec2906a0181d573d42f5e5ab4e",
+ "what": "For every citation key that more than one cluster claims in the citations export named here, the cluster the measured store maps it to. A build loads these as its current map, so a contested key keeps this cluster while it is still a live claimant with the top precedential status.",
+ "how_chosen": "Precedential status where it differs. Among claimants of equal status the choice is historical (the order of the store's original load), not a principle."
+}

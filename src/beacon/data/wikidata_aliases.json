@@ -1,0 +1,258 @@
+{
+  "Q37156": {
+    "label": "IBM",
+    "aliases": [
+      "18M",
+      "IBM Corp.",
+      "ibm.com",
+      "International Business Machines Corporation (Armonk, NY)"
+    ],
+    "fetched": "2026-09-01",
+    "source": "wikidata SPARQL skos:altLabel, en",
+    "note": "18M and ibm.com are published aliases and are NOISE. Retained verbatim as fetched; filtering happens at index time so the raw record stays auditable against the source.",
+    "caption_forms": [
+      {
+        "form": "International Business Machines Corporation",
+        "corpus_frequency": 242
+      },
+      {
+        "form": "IBM",
+        "corpus_frequency": 79
+      },
+      {
+        "form": "International Business Machines Corp",
+        "corpus_frequency": 627
+      },
+      {
+        "form": "International Business Machines",
+        "corpus_frequency": 29
+      }
+    ],
+    "caption_source": "beacon-data/courtlistener clusters — complete-party frequency, 2026-09-01"
+  },
+  "Q1345065": {
+    "label": "Federal Deposit Insurance Corporation",
+    "aliases": [
+      "FDIC"
+    ],
+    "fetched": "2026-09-01",
+    "source": "wikidata SPARQL skos:altLabel, en",
+    "caption_forms": [
+      {
+        "form": "Federal Deposit Insurance Corporation",
+        "corpus_frequency": 634
+      },
+      {
+        "form": "FDIC",
+        "corpus_frequency": 446
+      },
+      {
+        "form": "F.D.I.C.",
+        "corpus_frequency": 148
+      },
+      {
+        "form": "Federal Deposit Insurance Corp",
+        "corpus_frequency": 429
+      },
+      {
+        "form": "Federal Deposit Insurance",
+        "corpus_frequency": 1539
+      }
+    ],
+    "caption_source": "beacon-data/courtlistener clusters — complete-party frequency, 2026-09-01"
+  },
+  "Q30": {
+    "label": "United States",
+    "aliases": [
+      "the States",
+      "the United States of America",
+      "US of America",
+      "the US",
+      "the U.S.",
+      "the US of A",
+      "U.S. of America",
+      "the US of America",
+      "the USA",
+      "the U.S.A.",
+      "the U.S. of A",
+      "US of A",
+      "the U.S. of America",
+      "the United States",
+      "Merica",
+      "Murica",
+      "U. S.",
+      "U. S. A.",
+      "United States of America"
+    ],
+    "fetched": "2026-09-01",
+    "source": "wikidata wbgetentities aliases, en",
+    "caption_forms": [
+      {
+        "form": "United States",
+        "corpus_frequency": 762569
+      },
+      {
+        "form": "U.S.",
+        "corpus_frequency": 343
+      },
+      {
+        "form": "US",
+        "corpus_frequency": 457
+      },
+      {
+        "form": "USA",
+        "corpus_frequency": 1016
+      },
+      {
+        "form": "U.S.A.",
+        "corpus_frequency": 31
+      },
+      {
+        "form": "United States of America",
+        "corpus_frequency": 3598
+      }
+    ],
+    "caption_source": "beacon-data/courtlistener clusters — complete-party frequency, 2026-09-01",
+    "note": "Wikidata carries NO bare 'U.S.' or 'US' — only 'the U.S.', 'U. S.' with a space. The caption forms are the corpus's, with frequency as evidence. 'Merica'/'Murica' retained verbatim; inert (corpus frequency 0)."
+  },
+  "Q460173": {
+    "label": "Environmental Protection Agency",
+    "aliases": [],
+    "fetched": "2026-09-01",
+    "source": "wikidata wbgetentities aliases, en",
+    "caption_forms": [
+      {
+        "form": "Environmental Protection Agency",
+        "corpus_frequency": 824
+      },
+      {
+        "form": "EPA",
+        "corpus_frequency": 345
+      },
+      {
+        "form": "E.P.A.",
+        "corpus_frequency": 18
+      },
+      {
+        "form": "United States Environmental Protection Agency",
+        "corpus_frequency": 912
+      }
+    ],
+    "caption_source": "beacon-data/courtlistener clusters — complete-party frequency, 2026-09-01",
+    "note": "Wikidata publishes ZERO English aliases for the EPA. Every form here is a caption form."
+  },
+  "Q128831": {
+    "label": "Federal Communications Commission",
+    "aliases": [
+      "FCC"
+    ],
+    "fetched": "2026-09-01",
+    "source": "wikidata wbgetentities aliases, en",
+    "caption_forms": [
+      {
+        "form": "Federal Communications Commission",
+        "corpus_frequency": 1998
+      },
+      {
+        "form": "FCC",
+        "corpus_frequency": 235
+      },
+      {
+        "form": "F.C.C.",
+        "corpus_frequency": 84
+      }
+    ],
+    "caption_source": "beacon-data/courtlistener clusters — complete-party frequency, 2026-09-01"
+  },
+  "Q953944": {
+    "label": "United States Securities and Exchange Commission",
+    "aliases": [
+      "USSEC",
+      "US Securities and Exchange Commission",
+      "U.S. Securities and Exchange Commission"
+    ],
+    "fetched": "2026-09-01",
+    "source": "wikidata wbgetentities aliases, en",
+    "caption_forms": [
+      {
+        "form": "Securities and Exchange Commission",
+        "corpus_frequency": 1527
+      },
+      {
+        "form": "SEC",
+        "corpus_frequency": 411
+      },
+      {
+        "form": "S.E.C.",
+        "corpus_frequency": 49
+      },
+      {
+        "form": "United States Securities and Exchange Commission",
+        "corpus_frequency": 308
+      },
+      {
+        "form": "Securities & Exchange Commission",
+        "corpus_frequency": 2263
+      }
+    ],
+    "caption_source": "beacon-data/courtlistener clusters — complete-party frequency, 2026-09-01",
+    "note": "Wikidata carries no bare 'SEC'. The commonest caption form, 'Securities & Exchange Commission' (2,263), is absent from Wikidata entirely."
+  },
+  "Q502044": {
+    "label": "NAACP",
+    "aliases": [
+      "National Association for the Advancement of Colored People"
+    ],
+    "fetched": "2026-09-01",
+    "source": "wikidata wbgetentities aliases, en",
+    "caption_forms": [
+      {
+        "form": "NAACP",
+        "corpus_frequency": 46
+      },
+      {
+        "form": "National Association for the Advancement of Colored People",
+        "corpus_frequency": 31
+      },
+      {
+        "form": "National Ass'n for the Advancement of Colored People",
+        "corpus_frequency": 129
+      },
+      {
+        "form": "N.A.A.C.P.",
+        "corpus_frequency": 8
+      }
+    ],
+    "caption_source": "beacon-data/courtlistener clusters — complete-party frequency, 2026-09-01",
+    "note": "The abbreviated form 'Ass'n' outnumbers the full name 4:1 in captions and is not in Wikidata."
+  },
+  "Q622899": {
+    "label": "Drug Enforcement Administration",
+    "aliases": [
+      "DEA",
+      "Drug Enforcement Administration, Department of Justice",
+      "USDEA"
+    ],
+    "fetched": "2026-09-01",
+    "source": "wikidata wbgetentities aliases, en",
+    "caption_forms": [
+      {
+        "form": "Drug Enforcement Administration",
+        "corpus_frequency": 231
+      },
+      {
+        "form": "DEA",
+        "corpus_frequency": 66
+      },
+      {
+        "form": "D.E.A.",
+        "corpus_frequency": 12
+      },
+      {
+        "form": "United States Drug Enforcement Administration",
+        "corpus_frequency": 31
+      }
+    ],
+    "caption_source": "beacon-data/courtlistener clusters — complete-party frequency, 2026-09-01"
+  }
+}
