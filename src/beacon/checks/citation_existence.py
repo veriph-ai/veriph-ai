@@ -51,6 +51,36 @@ from beacon.verifier.base import ModelTier
 CAPTION_CORROBORATION_FLOOR = 1000
 
 
+def _one_edit(a: str, b: str) -> bool:
+    """Whether two different words are one letter apart: one changed, added or dropped."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    return any(long_[:i] + long_[i + 1 :] == short for i in range(len(long_)))
+
+
+def _name_tokens(name: str) -> list[str]:
+    return [w for w in (re.sub(r"[^\w']", "", t).lower() for t in name.split()) if w]
+
+
+def near_miss(cited_name: str, resolved_name: str) -> bool:
+    """A near miss in a case name (ruling R2, 2026-12-04).
+
+    True when the names differ in exactly one way: one word is one letter off, or
+    the brief's name lacks exactly one word of the record's. Anything more is not a
+    near miss. The caller also requires the cited year to equal the record's.
+    """
+    a, b = _name_tokens(cited_name), _name_tokens(resolved_name)
+    if len(a) == len(b):
+        diffs = [(x, y) for x, y in zip(a, b) if x != y]
+        return len(diffs) == 1 and _one_edit(*diffs[0])
+    if len(b) == len(a) + 1:
+        return any(b[:i] + b[i + 1 :] == a for i in range(len(b)))
+    return False
+
+
 def _spaces_are_no_name(authority: Authority) -> Authority:
     """A name of spaces only is a missing name, and is not compared."""
     if authority.case_name and not authority.case_name.strip():
@@ -312,6 +342,7 @@ class CitationExistenceCheck(Check):
     ) -> Finding:
         name_note = ""
         mismatch = None
+        near = False  # ruling R2: a near miss keeps WARNING, with its own wording
         printed: str | None = None
         cited, resolved = _spaces_are_no_name(cited), _spaces_are_no_name(resolved)
         candidates = [_spaces_are_no_name(c) for c in page_candidates or []]
@@ -424,6 +455,11 @@ class CitationExistenceCheck(Check):
                 reason=self._mismatch_reason(claim, shared),
                 shared_party_tokens=shared,
             )
+            near = (
+                cited.year is not None
+                and cited.year == resolved.year
+                and near_miss(cited.case_name, resolved.case_name)
+            )
             # ⭐ SAY THE DENOMINATOR. "None of the 42 decisions on this page
             # carries that name" and "the one decision we hold does not" are
             # very different claims, and until the claims table existed only the
@@ -443,6 +479,13 @@ class CitationExistenceCheck(Check):
                 "name or the citation is wrong; this check cannot settle which. "
                 f"Not escalated: {mismatch.reason.value}."
             )
+            if near:
+                name_note = (
+                    f" Note: the brief names it {cited.case_name!r}; the record names it "
+                    f"{resolved.case_name!r}. The name differs slightly (one letter, or "
+                    "one word missing), and the volume, page and year agree. "
+                    f"Not escalated: {mismatch.reason.value}."
+                )
         if printed is not None and mismatch is None:
             name_note = (
                 f" Note: the brief names it {cited.case_name!r}; the record's caption "
@@ -456,7 +499,12 @@ class CitationExistenceCheck(Check):
         # ⚠️ The mismatch goes in the SUMMARY, not only the basis. A reader
         # scanning summary lines saw "resolves to a real opinion" and moved on.
         summary = f"{cited.citation} resolves to a real opinion"
-        if mismatch is not None:
+        if mismatch is not None and near:
+            summary += (
+                f" — the brief names it {mismatch.cited_name!r}, which differs slightly "
+                f"from {mismatch.resolved_name!r}"
+            )
+        elif mismatch is not None:
             summary += (
                 f" — but the brief names it {mismatch.cited_name!r}, "
                 f"not {mismatch.resolved_name!r}"

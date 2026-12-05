@@ -576,7 +576,13 @@ def test_the_readme_section_states_the_rule(monkeypatch):
         "network use, a child process that contacts a host, a library reached "
         "by attribute, or an import made at run time."
     ) in section
-    assert section.count("the TypeSafe verifier") >= 2
+    # 1.0.2: no shipped command runs the TypeSafe verifier, so the section says
+    # that once instead of listing it as a destination
+    # (tests/test_typesafe_not_reachable.py).
+    assert (
+        "The source also holds a TypeSafe verifier. No command or server tool "
+        "in this release runs it, so it sends nothing."
+    ) in section
     assert (
         "| `BEACON_OWN_NETWORKS` | empty by default: a comma-separated list of "
         "literal addresses or CIDR ranges, each wholly inside a private, "

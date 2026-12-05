@@ -104,6 +104,7 @@ DECLARED: dict[str, tuple[float, str, str]] = {
     "beacon.mcp_server:MAX_SOURCES_TOTAL_CHARS": (20_000_000, "operational", "c990eb9 2026-11-18"),  # all declared text in one call; over it, the call is refused
     "beacon.entities:MIN_OCCURRENCES": (2, "claim", "f7e2a6c 2026-08-31"),
     "beacon.extract:_PAGE_DIGITS_MAX": (5, "claim", "1e93d19 2026-09-07"),
+    "beacon.extract:_PARALLEL_GAP_MAX": (40, "claim", "1.0.2 year fix 2026-12-04"),  # longest gap read as parallel cites
     "beacon.extract:_MAX_WALK": (10, "claim", "pre-registered 2026-10-03"),  # the widened party walk-back
     "beacon.extract:_BIND_LOOKBACK": (2, "claim", "65c8b89 2026-08-24"),
     "beacon.extract:_CAPTION_UPPERCASE_RATIO": (0.6, "claim", "83625af 2026-07-28"),
@@ -111,6 +112,7 @@ DECLARED: dict[str, tuple[float, str, str]] = {
     "beacon.extraction_artefacts:DOMINANT_WORDS": (6, "claim", "331c983 2026-09-03"),
     "beacon.extraction_artefacts:_MIN_HEAD": (2, "claim", "331c983 2026-09-03"),
     "beacon.groundtruth.citation_keys:YEAR_SLACK": (1, "claim", "6ba7e6c 2026-09-02"),
+    "beacon.groundtruth.local_store:_NS_PER_SECOND": (1_000_000_000, "operational", "1.0.2 store copy rule 2026-12-04"),  # a unit, not a tuned value
     "beacon.groundtruth.citation_keys:FIRST_YEAR_VOLUME_CAP": (60, "claim", "6ba7e6c 2026-09-02"),
     "beacon.groundtruth.courtlistener:MIN_TEXT_FOR_ABSENCE_CLAIM": (1000, "claim", "8c56b2e 2026-08-20"),
     "beacon.groundtruth.courtlistener:MIN_TEXT_FOR_HOLDING_CLAIM": (2000, "claim", "7cea734 2026-08-21"),

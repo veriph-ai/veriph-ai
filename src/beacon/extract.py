@@ -969,7 +969,7 @@ class _EyeciteMatch:
     matcher loop already speaks, so eyecite joins as a SOURCE rather than as a
     rewrite of the loop."""
 
-    __slots__ = ("_start", "citation", "case_name", "year", "end", "page")
+    __slots__ = ("_start", "citation", "case_name", "year", "end", "page", "meta_year")
 
     def __init__(
         self,
@@ -982,6 +982,9 @@ class _EyeciteMatch:
     ):
         self._start, self.citation = start, citation
         self.case_name, self.year = case_name, year
+        # eyecite's own `metadata.year`, kept apart from `year` so the caller can
+        # re-read the year once it knows where the next case's citation starts.
+        self.meta_year: int | None = None
         # `end` is where the PAGE GROUP ends in the text, `page` its digits —
         # what `page_continuation_after` needs, and what the regex path gets
         # from `match.end(3)` / `match.group(3)`.
@@ -1098,22 +1101,23 @@ def _eyecite_matches(text: str) -> list[_EyeciteMatch]:
                 year = int(year_match.group(1))
         except Exception:  # pragma: no cover - span is always present in practice
             year = None
+        meta_year = getattr(meta, "year", None)
+        try:
+            meta_year = int(meta_year) if meta_year else None
+        except (TypeError, ValueError):
+            meta_year = None
         if year is None:
-            year = getattr(meta, "year", None)
-            try:
-                year = int(year) if year else None
-            except (TypeError, ValueError):
-                year = None
+            year = meta_year
         try:
             start, span_end = cite.span()
         except Exception:  # pragma: no cover - span is always present in practice
             continue
-        out.append(
-            _EyeciteMatch(
-                start, f"{volume} {reporter} {page}", case_name, year,
-                end=span_end, page=str(page),
-            )
+        found_match = _EyeciteMatch(
+            start, f"{volume} {reporter} {page}", case_name, year,
+            end=span_end, page=str(page),
         )
+        found_match.meta_year = meta_year
+        out.append(found_match)
     return out
 
 
@@ -1170,6 +1174,51 @@ def extract_citations(text: str) -> list[Authority]:
     return _extract_citations_spanned(text)[0]
 
 
+#: What may stand between two citations of ONE case (parallel citations): commas,
+#: spaces, pin pages, page ranges and footnote marks. Anything else, such as a case
+#: name or "and", means the next citation is another case. Linear: one class, no
+#: nesting, and a length cap.
+_PARALLEL_GAP_RE = re.compile(r"[\d\s,\-\u2013\u2014n.]*")
+_PARALLEL_GAP_MAX = 40
+
+
+def _next_case_start(text: str, end: int, bounds: list[tuple[int, int]]) -> int:
+    """Where the next citation of ANOTHER case starts after `end`, or len(text).
+
+    🔴 1.0.2. 1.0.0 read a citation's year from the 60 characters after it, so a
+    citation with no parenthetical took the year of another case's citation that
+    followed within 60 characters ("A v. B, 100 F.3d 1, and C v. D, 200 F.3d 2
+    (2d Cir. 1999)" gave 100 F.3d 1 the year 1999). Parallel citations of one case
+    are walked over, so they still share the trailing parenthetical.
+    """
+    cur = end
+    for start, stop in bounds:
+        if start < cur:
+            continue
+        gap = text[cur:start]
+        if len(gap) <= _PARALLEL_GAP_MAX and _PARALLEL_GAP_RE.fullmatch(gap):
+            cur = max(cur, stop)
+            continue
+        return start
+    return len(text)
+
+
+def _eyecite_year(text: str, match: "_EyeciteMatch", bounds: list[tuple[int, int]]) -> int | None:
+    """The eyecite path's year, read only up to the next case's citation."""
+    end = match.end if match.end is not None else match.start() + len(match.citation)
+    boundary = _next_case_start(text, end, bounds)
+    if year_match := YEAR_RE.search(text[end : min(end + 60, boundary)]):
+        return int(year_match.group(1))
+    # eyecite's year is the fallback only when that year is printed in a
+    # parenthetical before the next case's citation. eyecite gave "A v. B, 100
+    # F.3d 1, and C v. D, 200 F.3d 2 (2d Cir. 1999)" 1999 for BOTH citations.
+    if match.meta_year is not None and any(
+        int(m.group(1)) == match.meta_year for m in YEAR_RE.finditer(text[end:boundary])
+    ):
+        return match.meta_year
+    return None
+
+
 def _extract_citations_spanned(text: str) -> tuple[list[Authority], list[tuple[int, int]]]:
     """`extract_citations`, with each citation's (start, end) in `text`: the volume
     through the page, which is what `beacon.name_binding` reads the caption before."""
@@ -1201,6 +1250,16 @@ def _extract_citations_spanned(text: str) -> tuple[list[Authority], list[tuple[i
         + [(m, "wl") for m in WL_CITATION_RE.finditer(text)]
         + [(m, "neutral") for m in NEUTRAL_CITE_RE.finditer(text)],
         key=lambda pair: pair[0].start(),
+    )
+    # Where each citation's own text ends, for `_next_case_start`.
+    bounds = sorted(
+        (
+            m.start(),
+            (m.end if m.end is not None else m.start())
+            if kind == "eyecite"
+            else (m.end(3) if kind == "reporter" else m.end()),
+        )
+        for m, kind in matches
     )
     for match, kind in matches:
         if kind == "wl":
@@ -1242,14 +1301,19 @@ def _extract_citations_spanned(text: str) -> tuple[list[Authority], list[tuple[i
                 Authority(
                     citation=citation,
                     case_name=match.case_name,
-                    year=match.year,
+                    year=_eyecite_year(text, match, bounds),
                     page_continuation=page_continuation_after(text, match.end, match.page),
                 )
             )
             continue
 
         preceding = text[max(0, match.start() - 200) : match.start()]
-        following = text[match.end() : match.end() + 60]
+        following = text[
+            match.end() : min(
+                match.end() + 60,
+                _next_case_start(text, match.end(3) if kind == "reporter" else match.end(), bounds),
+            )
+        ]
 
         case_name = None
         if name_matches := list(CASE_NAME_RE.finditer(preceding)):

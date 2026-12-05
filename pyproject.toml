@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "veriph-ai"
-version = "1.0.0"
+version = "1.0.2"
 description = "Independent verification layer for AI-generated legal work product"
 readme = "PYPI.md"
 # Capped at 3.12: fast-diff-match-patch (an eyecite dependency) ships no binary wheel for

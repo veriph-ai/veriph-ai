@@ -1888,12 +1888,22 @@ def shipped_source(api_token: str | None) -> tuple[GroundTruthSource, dict[str, 
     path = resolve_store_path()
     if path is None:
         source = CourtListenerSource(api_token=api_token)
+        # The API is named only when lookups are on. With lookups off nothing is
+        # sent, so naming the API as the source was untrue (1.0.0 did, on every
+        # run without a store).
         statement: dict[str, object] = {
             "store": None,
             "mode": "api",
             "statement": (
-                "store: none — citations resolved through the CourtListener API; "
-                "accuracy figures measured with a local store do not describe this mode"
+                (
+                    "store: none — citations resolved through the CourtListener API; "
+                    "accuracy figures measured with a local store do not describe this mode"
+                )
+                if enabled
+                else (
+                    "store: none — lookups are off, so no lookup source was used and "
+                    "citations were not checked against case law"
+                )
             ),
         }
     else:

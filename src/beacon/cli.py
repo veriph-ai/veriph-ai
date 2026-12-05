@@ -159,7 +159,11 @@ async def doctor() -> int:
         store_ok = False
         _line(FAIL, f"local store: {e} — `check` will refuse to run until this is fixed or unset")
     else:
-        if store is None:
+        if store is None and not user_settings.resolve_lookups()[0]:
+            # Lookups off: `check` sends nothing, so the API is not its source.
+            _line(WARN, "local store: none found — lookups are off, so `check` uses no "
+                        "lookup source and does not check citations against case law")
+        elif store is None:
             _line(WARN, "local store: none found — `check` resolves citations through the "
                         "CourtListener API; accuracy figures measured with a local store do "
                         "not describe this mode")
@@ -800,6 +804,36 @@ def _prog() -> str:
     return typed if typed in COMMAND_NAMES else COMMAND_NAMES[0]
 
 
+def _store_refresh() -> int:
+    """`veriph-ai store refresh`: rewrite the store's snapshot sidecar (ruling R3).
+
+    The only command that writes in the store folder, and it writes only
+    `beacon.snapshot.json`. The store itself is opened read-only to count its rows.
+    """
+    from beacon.groundtruth.local_store import SNAPSHOT_SIDECAR, snapshot_manifest
+
+    try:
+        path = resolve_store_path()
+    except StoreInvalid as e:
+        print(f"store refresh: refused: {e}", file=sys.stderr)
+        return 2
+    if path is None:
+        print(
+            "store refresh: no local store is set or found (BEACON_LOCAL_STORE, or the "
+            "default location); nothing was written",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        manifest = snapshot_manifest(path, recompute=True)
+    except OSError as e:
+        print(f"store refresh: could not write {path.parent / SNAPSHOT_SIDECAR}: {e}", file=sys.stderr)
+        return 1
+    print(f"store: {path}")
+    print(f"snapshot {manifest['snapshot_id']} written to {path.parent / SNAPSHOT_SIDECAR}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # UTF-8 on stdout and stderr before anything is printed (a no-op where they are UTF-8).
     from beacon.console import use_utf8
@@ -851,11 +885,23 @@ def main(argv: list[str] | None = None) -> int:
     intake_parser.add_argument("--court", help="as for check")
     _record_args(intake_parser)
 
+    store_parser = sub.add_parser("store", help="manage the local store's snapshot sidecar")
+    store_sub = store_parser.add_subparsers(dest="store_command", required=True)
+    store_sub.add_parser(
+        "refresh",
+        help=(
+            "count the local store's rows and rewrite beacon.snapshot.json beside it; "
+            "on a full store this takes minutes. It writes nothing else"
+        ),
+    )
+
     args = parser.parse_args(argv)
     if args.command == "doctor":
         return asyncio.run(doctor())
     if args.command == "token":
         return token_command.run(args)
+    if args.command == "store":
+        return _store_refresh()
     ids = None
     if args.record is not None:
         missing = [f"--{k}" for k in ("filing", "caption", "forum") if not getattr(args, k)]

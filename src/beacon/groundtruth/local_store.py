@@ -973,6 +973,39 @@ def _corpus_fingerprint(path: Path) -> dict:
     return fp
 
 
+_NS_PER_SECOND = 1_000_000_000
+
+
+def _fingerprints_match(cached: object, current: dict) -> str | None:
+    """How the sidecar's fingerprint matches the current one: "exact",
+    "whole-second mtime", or None.
+
+    🔴 1.0.2 (ruling R3, 2026-12-04). A store copied onto a disk that keeps whole
+    seconds (the VMware shared folder) loses the nanoseconds of its mtime, so 1.0.0
+    found no exact match and returned `snapshot_id: None` for a store whose content
+    had not changed. The second rule accepts that copy and nothing wider: every key
+    other than `mtime_ns` is equal, the key sets are equal, one of the two mtimes has
+    zero nanoseconds, and both fall in the same second. Two native times that differ
+    by a nanosecond are still a mismatch.
+    """
+    if not isinstance(cached, dict):
+        return None
+    if cached == current:
+        return "exact"
+    if set(cached) != set(current) or "mtime_ns" not in current:
+        return None
+    if any(cached[k] != current[k] for k in current if k != "mtime_ns"):
+        return None
+    a, b = cached["mtime_ns"], current["mtime_ns"]
+    if not (isinstance(a, int) and isinstance(b, int)):
+        return None
+    if (a % _NS_PER_SECOND == 0 or b % _NS_PER_SECOND == 0) and (
+        a // _NS_PER_SECOND == b // _NS_PER_SECOND
+    ):
+        return "whole-second mtime"
+    return None
+
+
 def snapshot_manifest(db_path: str | Path, *, recompute: bool = False) -> dict:
     """Identify the corpus snapshot. Returns a manifest with a `snapshot_id`.
 
@@ -1008,8 +1041,12 @@ def snapshot_manifest(db_path: str | Path, *, recompute: bool = False) -> dict:
         except ValueError:
             cached = None
 
-    if cached and cached.get("fingerprint") == fingerprint:
-        return cached
+    if cached:
+        how = _fingerprints_match(cached.get("fingerprint"), fingerprint)
+        if how == "exact":
+            return cached
+        if how is not None:
+            return {**cached, "fingerprint_match": how}
 
     if not recompute:
         # Rule 1: a snapshot we cannot identify must not read as one we can.
@@ -1020,7 +1057,7 @@ def snapshot_manifest(db_path: str | Path, *, recompute: bool = False) -> dict:
             "fingerprint_schema": _FINGERPRINT_SCHEMA,
             "reason": (
                 "no snapshot sidecar matches the current database fingerprint; "
-                "run `load_corpus.py snapshot --recompute` to rebuild it. The "
+                "run `veriph-ai store refresh` to rebuild it. The "
                 "corpus is NOT identified and no canary comparison is valid."
             ),
         }

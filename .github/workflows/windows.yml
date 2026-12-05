@@ -37,11 +37,13 @@ jobs:
         run: |
           python -m pip install build==1.6.1
           python -m build --wheel --outdir "$env:RUNNER_TEMP/dist" .
-      - name: Install the wheel, wheels only
+      # constraints.txt holds the versions the release tests passed with; installing
+      # with it tests the versions the README tells users to pin.
+      - name: Install the wheel, wheels only, with the tested constraints
         shell: pwsh
         run: |
           $wheel = (Get-ChildItem "$env:RUNNER_TEMP/dist/*.whl").FullName
-          python -m pip install --only-binary=:all: "$wheel[mcp,dev,verifier,intake]"
+          python -m pip install --only-binary=:all: -c constraints.txt "$wheel[mcp,dev,verifier,intake]"
       # The code is under src/, which is not on the path, so `import beacon` is the wheel.
       - name: Run the suite against the installed wheel
         shell: pwsh
