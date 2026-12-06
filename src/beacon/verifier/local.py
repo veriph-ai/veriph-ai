@@ -387,20 +387,18 @@ class LocalOpenAIVerifier(Verifier):
                 max_tokens=max_tokens,
             )
 
-    async def _exchange(
-        self,
-        *,
-        question: str,
-        source_material: str,
-        claim: str,
-        max_tokens: int,
-    ) -> Adjudication:
-        limit = (
+    # ---- hooks a subclass may change (verifier/openai_cloud.py does); the
+    # defaults here are this class's own behaviour.
+
+    def _reply_limit(self, max_tokens: int) -> int:
+        return (
             self._cap_tokens
             if self._cap_tokens is not None
             else max(max_tokens, LOCAL_MIN_REPLY_TOKENS)
         )
-        body = {
+
+    def _request_body(self, *, limit: int, question: str, claim: str, source_material: str) -> dict:
+        return {
             "model": self._model,
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
@@ -417,6 +415,32 @@ class LocalOpenAIVerifier(Verifier):
             "temperature": self._temperature,
             "stream": False,
         }
+
+    def _refuse_if_offline(self) -> None:
+        enabled = netpolicy.network_enabled()
+        netpolicy.own_networks()
+        if not enabled and not netpolicy.host_allowed_offline(
+            httpx.URL(self._url or "").host or ""
+        ):
+            raise RuntimeError(netpolicy.LOCAL_HOST_OFF)
+
+    def _model_matches(self, reported: object) -> bool:
+        return reported == self._model
+
+    async def _exchange(
+        self,
+        *,
+        question: str,
+        source_material: str,
+        claim: str,
+        max_tokens: int,
+    ) -> Adjudication:
+        body = self._request_body(
+            limit=self._reply_limit(max_tokens),
+            question=question,
+            claim=claim,
+            source_material=source_material,
+        )
         headers: dict[str, str] = {}
         if self._api_key is not None:
             headers["Authorization"] = f"Bearer {self._api_key}"
@@ -425,12 +449,7 @@ class LocalOpenAIVerifier(Verifier):
         failure: tuple[str, str] | None = None
         response: httpx.Response | None = None
 
-        enabled = netpolicy.network_enabled()
-        netpolicy.own_networks()
-        if not enabled and not netpolicy.host_allowed_offline(
-            httpx.URL(self._url or "").host or ""
-        ):
-            raise RuntimeError(netpolicy.LOCAL_HOST_OFF)
+        self._refuse_if_offline()
 
         async with httpx.AsyncClient(
             transport=self._transport,
@@ -527,7 +546,7 @@ class LocalOpenAIVerifier(Verifier):
                 "the server reported no model, not the configured model "
                 f"{_reported_model(self._model)}",
             )
-        if parsed["model"] != self._model:
+        if not self._model_matches(parsed["model"]):
             raise VerifierNoAnswer(
                 "model_mismatch",
                 f"the server reported {_reported_model(parsed['model'])}, "

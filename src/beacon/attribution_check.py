@@ -35,7 +35,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 
-from beacon.attribution import AttributionClaim, AttributionForm, extract_attributions
+from beacon.attribution import (
+    _PRONOUNS,
+    AttributionClaim,
+    AttributionForm,
+    extract_attributions,
+)
 from beacon.checks.base import CheckResult
 from beacon.groundtruth.documents import SourceRef
 from beacon.schema import (
@@ -151,6 +156,10 @@ _DETAIL_UNREADABLE = (
 _DETAIL_UNPLACEABLE = "an occurrence lies outside every turn"
 _DETAIL_PRONOUN = (
     "its anchored attribution uses a pronoun, so it names no one"
+)
+_DETAIL_NAME_TOO_LONG = (
+    "its anchored attribution names someone in more words than the check "
+    "reads, so the name is not compared"
 )
 
 
@@ -359,9 +368,27 @@ def _compare_names(document_speaker: str, source_speaker: str) -> _NameCompariso
     ):
         return _NameComparison.UNDECIDED
     if len(document_words) > 1 and len(source_words) > 1:
-        if document_words[0] != source_words[0]:
+        if document_words[0] != source_words[0] and not _one_holds_the_other(
+            document_words, source_words
+        ):
             return _NameComparison.UNDECIDED
     return _NameComparison.MATCH
+
+
+def _one_holds_the_other(first: list[str], second: list[str]) -> bool:
+    """Whether the shorter name's words appear, in order, in the longer name.
+
+    A credit carries words before the personal name (an office, a rank, an
+    agency) that no fixed title list can hold: `NASA Associate Administrator
+    Amit Kshatriya`. A document that names `Amit Kshatriya` or `Associate
+    Administrator Kshatriya` uses words the credit holds, in its order, with the
+    same last word, so it names no one the credit does not. This is no looser
+    than the bare-surname rule, which already matches either. `Pat Kshatriya`
+    holds a word the credit lacks, and stays undecided.
+    """
+    shorter, longer = sorted((first, second), key=len)
+    remaining = iter(longer)
+    return all(word in remaining for word in shorter)
 
 
 # ---------------------------------------------------------------------------
@@ -739,7 +766,11 @@ def _evaluate_attributed_text(
         if claim.speaker is None:
             return _SourceVerdict(
                 _Evidence.UNDECIDED,
-                detail=_DETAIL_PRONOUN,
+                detail=(
+                    _DETAIL_PRONOUN
+                    if claim.speaker_surface.casefold() in _PRONOUNS
+                    else _DETAIL_NAME_TOO_LONG
+                ),
             )
         if (
             _compare_names(document_speaker, claim.speaker)
@@ -1157,7 +1188,8 @@ def _coverage_notes(
                 basis=(
                     "A reported attribution has no quotation to match against a "
                     "source, and an attribution to a pronoun has no name to "
-                    "compare. Both are inventoried but not adjudicated."
+                    "compare, nor has a name longer than the check reads. All "
+                    "are inventoried but not adjudicated."
                 ),
             )
         )

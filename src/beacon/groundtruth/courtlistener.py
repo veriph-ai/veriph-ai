@@ -59,6 +59,7 @@ from beacon.groundtruth.local_store import (
     LocalOpinionStore,
     canonical_key,
     canonical_reporter,
+    is_court_opinion,
     nm_candidate_keys,
     opinion_rank,
 )
@@ -123,6 +124,19 @@ def _to_plain_text(raw: str) -> str:
     return _WS_RE.sub("\n\n", text).strip()
 
 
+#: How many listed sub-opinions the API path reads looking for the court's own
+#: (`CourtListenerSource._read_court_opinion`). Text fetches are metered (about
+#: 100 an hour), and a cluster rarely lists more separate writings than this.
+MAX_OPINIONS_READ = 6
+
+
+def _opinion_ids(listed: list) -> list[int]:
+    """The opinion ids of a search result's `opinions` or a cluster's `sub_opinions`,
+    in the API's order, skipping any entry with no id."""
+    ids = [_coerce_opinion_id(v) for v in listed]
+    return [i for i in ids if i is not None]
+
+
 def _coerce_opinion_id(value: object) -> int | None:
     """Extract an opinion id from whatever shape the API returned.
 
@@ -184,6 +198,15 @@ class Resolution:
     candidates: list[Authority] = field(default_factory=list)
     opinion_id: int | None = field(default=None)
     """Source-internal id for the opinion body, when the source exposes one."""
+
+    opinion_ids: list[int] = field(default_factory=list)
+    """Every sub-opinion id the API listed for the cluster, in the API's order.
+
+    🔴 The API's order is not the court's. In a live run on 2026-12-05 the search
+    result for *Ashcroft v. Iqbal*, 556 U.S. 662, listed Justice Breyer's
+    1,517-character dissent first, and the text read for every quotation from Iqbal
+    was that dissent. The API path walks this list for the opinion of the court
+    (`_read_court_opinion`); empty means the source listed none."""
 
     not_applicable: bool = False
     """Set when the citation cannot be resolved in principle rather than in
@@ -906,7 +929,9 @@ class CourtListenerSource(GroundTruthSource):
         return bool(self._token)
 
     def is_opinion_cached(self, opinion_id: int) -> bool:
-        return self._cached_opinion_path(opinion_id).exists()
+        # The text and its type; a text cached without its type is fetched again.
+        return (self._cached_opinion_path(opinion_id).exists()
+                and self._cached_type_path(opinion_id).exists())
 
     async def __aenter__(self) -> CourtListenerSource:
         return self
@@ -1019,7 +1044,7 @@ class CourtListenerSource(GroundTruthSource):
             # Fail closed. A retrieval failure is never a pass.
             resolution = Resolution(
                 found=False,
-                unavailable_reason=f"ground truth unreachable: {type(exc).__name__}: {exc}",
+                unavailable_reason=f"ground truth unreachable: {self._refusal_words(exc)}",
             )
 
         # Applied BEFORE caching so the confirmed/withheld state is what the
@@ -1182,10 +1207,36 @@ class CourtListenerSource(GroundTruthSource):
             return resolution
 
         if resolution.opinion_id:
-            resolution.full_text = await self._fetch_opinion_text(resolution.opinion_id)
+            await self._read_court_opinion(resolution)
             if not resolution.full_text:
                 resolution.unavailable_reason = "opinion record carried no text body"
         return resolution
+
+    async def _read_court_opinion(self, resolution: Resolution) -> None:
+        """Set `full_text`, `opinion_type` and `opinion_id` to the opinion of the court.
+
+        The API lists a cluster's sub-opinions in its own order, which can put a
+        dissent first (see `Resolution.opinion_ids`). Each listed opinion is read
+        in that order until one is the court's own (`is_court_opinion`); later ones
+        are not fetched, so a cluster whose first opinion is the court's costs one
+        text fetch, as before. When none of the first MAX_OPINIONS_READ is the
+        court's, the first text read is kept with its type, so the absence and
+        provenance gates name it as a separate writing or an unknown one.
+        """
+        ids = resolution.opinion_ids or [resolution.opinion_id]
+        first: tuple[int, str, str | None] | None = None
+        for opinion_id in ids[:MAX_OPINIONS_READ]:
+            text, opinion_type = await self._fetch_opinion(opinion_id)
+            if not text:
+                continue
+            if is_court_opinion(opinion_type):
+                resolution.full_text, resolution.opinion_type = text, opinion_type
+                resolution.opinion_id = opinion_id
+                return
+            if first is None:
+                first = (opinion_id, text, opinion_type)
+        if first is not None:
+            resolution.opinion_id, resolution.full_text, resolution.opinion_type = first
 
     def _resolve_local(
         self, citation: str, *, need_text: bool, asserted_name: str | None = None
@@ -1559,10 +1610,12 @@ class CourtListenerSource(GroundTruthSource):
                 if any(self._cite_key(c) == key for c in (r.get("citation") or []))
             ]
             count = payload.get("count")
+            ids = _opinion_ids(opinions)
             return Resolution(
                 found=True,
                 authority=exact,
-                opinion_id=opinions[0].get("id") if opinions else None,
+                opinion_id=ids[0] if ids else None,
+                opinion_ids=ids,
                 page_candidates=bearing if len(bearing) > 1 else [],
                 page_count=count if isinstance(count, int) else None,
                 page_truncated=bool(payload.get("next")),
@@ -1646,9 +1699,9 @@ class CourtListenerSource(GroundTruthSource):
 
         cluster = clusters[0]
         authority = self._to_authority(cluster)
-        sub_opinions = cluster.get("sub_opinions") or []
-        opinion_id = _coerce_opinion_id(sub_opinions[0]) if sub_opinions else None
-        return Resolution(found=True, authority=authority, opinion_id=opinion_id)
+        ids = _opinion_ids(cluster.get("sub_opinions") or [])
+        return Resolution(found=True, authority=authority, opinion_id=ids[0] if ids else None,
+                          opinion_ids=ids)
 
     async def search(
         self,
@@ -1682,7 +1735,34 @@ class CourtListenerSource(GroundTruthSource):
     def _cached_opinion_path(self, opinion_id: int) -> Path:
         return self._opinion_cache / f"{opinion_id}.txt"
 
+    def _refusal_words(self, exc: Exception) -> str:
+        """The reason a lookup failed, in words a user can act on.
+
+        CourtListener answered a token-less search with 401 in a live run on
+        2026-12-05, and the reason printed was httpx's own text, with its developer
+        link. A refused token is named as such; any other failure keeps the
+        exception's name and text.
+        """
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if isinstance(exc, httpx.HTTPStatusError) and status in (401, 403):
+            if not self._token:
+                return (f"CourtListener refused the lookup without a token (HTTP {status}). "
+                        "Lookups need a free CourtListener token: run veriph-ai token, "
+                        "or set COURTLISTENER_API_TOKEN")
+            return (f"CourtListener rejected the token (HTTP {status}). Check it was "
+                    "copied whole: run veriph-ai token")
+        return f"{type(exc).__name__}: {exc}"
+
+    def _cached_type_path(self, opinion_id: int) -> Path:
+        """CourtListener's type for a cached opinion, beside its text. A text cached
+        before 2026-12-05 has no type file and is fetched once more to learn it."""
+        return self._opinion_cache / f"{opinion_id}.type"
+
     async def _fetch_opinion_text(self, opinion_id: int) -> str | None:
+        """The opinion body only; see `_fetch_opinion`."""
+        return (await self._fetch_opinion(opinion_id))[0]
+
+    async def _fetch_opinion(self, opinion_id: int) -> tuple[str | None, str | None]:
         """Retrieve an opinion body, caching it on disk permanently.
 
         This cache is deliberate, and it does not breach the no-shadow-store
@@ -1698,17 +1778,20 @@ class CourtListenerSource(GroundTruthSource):
         evaluation is impossible outright.
         """
         cached = self._cached_opinion_path(opinion_id)
-        if cached.exists():
-            return cached.read_text(encoding="utf-8") or None
+        cached_type = self._cached_type_path(opinion_id)
+        if cached.exists() and cached_type.exists():
+            return (cached.read_text(encoding="utf-8") or None,
+                    cached_type.read_text(encoding="utf-8").strip() or None)
 
         self.opinion_fetches += 1
         response = await self._request(
             "GET", f"{API_ROOT}/opinions/{opinion_id}/", headers=self._auth_headers()
         )
         if response.status_code == 404:
-            return None
+            return None, None
         response.raise_for_status()
         record = response.json()
+        opinion_type = record.get("type") if isinstance(record.get("type"), str) else None
         for field_name in (
             "plain_text",
             "html_with_citations",
@@ -1725,10 +1808,12 @@ class CourtListenerSource(GroundTruthSource):
                     make_dirs(cached.parent)
                     with open_private(cached, "w", encoding="utf-8") as fh:
                         fh.write(plain)
+                    with open_private(cached_type, "w", encoding="utf-8") as fh:
+                        fh.write(opinion_type or "")
                 except OSError:
                     pass  # a cache that cannot be written must not fail the check
-                return plain
-        return None
+                return plain, opinion_type
+        return None, opinion_type
 
     @staticmethod
     def _normalise(citation: str) -> str:

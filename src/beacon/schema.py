@@ -53,6 +53,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 # carries a `declared_sources` key (`None` when no sources were passed). The
 # change is additive, with no enum change: every existing consumer keeps
 # working. `SCHEMA_VERSION` was not changed for it; it stays "0.3.0".
+# span (2026-12-04, additive): `Claim` gained the optional input field `span`,
+# default None: the (start, end) of the claim's sentence in the text given to
+# `extract_claims`. The change is additive, with no enum change: every existing
+# consumer keeps working. `SCHEMA_VERSION` was not changed for it; it stays "0.3.0".
 SCHEMA_VERSION = "0.3.0"
 
 #: Below this, what remains of a sentence once its citations are removed is
@@ -561,6 +565,24 @@ class Claim(BaseModel):
     locator: str | None = Field(
         default=None, description="Where in the output this appears (section, page, ¶)"
     )
+    span: tuple[int, int] | None = Field(
+        default=None,
+        description=(
+            "The (start, end) character offsets of this claim's sentence in the "
+            "text given to extract_claims, so that text[start:end] is the "
+            "sentence. In the gate that text is the output after the "
+            "court-filing clean-up (stamps and line-number gutters removed), "
+            "which can differ from output_text. None when not known."
+        ),
+    )
+
+    @field_validator("span")
+    @classmethod
+    def _span_is_a_range(cls, value: tuple[int, int] | None) -> tuple[int, int] | None:
+        """A span is a non-empty range from a non-negative start."""
+        if value is not None and not 0 <= value[0] < value[1]:
+            raise ValueError(f"span must satisfy 0 <= start < end; got {value!r}")
+        return value
 
     @property
     def proposition_text(self) -> str:

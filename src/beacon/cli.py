@@ -182,7 +182,7 @@ async def doctor() -> int:
         (
             "adverse-authority omission",
             probe.found and missing_key is None,
-            "needs CourtListener + a model (local, or BEACON_CLOUD_MODEL=anthropic)",
+            "needs CourtListener + a model (local, or BEACON_CLOUD_MODEL=anthropic or openai)",
         ),
         # Launch scope: not run in this release, whatever is set.
         ("holding misrepresentation", False, "NOT CHECKED in this release"),
@@ -205,7 +205,19 @@ async def doctor() -> int:
             f"  2. Open {TOKEN_URL}\n"
             f"  3. Run veriph-ai token in a terminal window of your own, and paste it there\n"
         )
-    if (
+    from beacon.verifier import openai_cloud
+
+    if missing_key in (openai_cloud.KEY_ENV, openai_cloud.MODEL_ENV):
+        # The OpenAI verifier was chosen and its own key or model is unset.
+        print(
+            f"\n{openai_cloud.KEY_ENV} is your OpenAI API key, from your own OpenAI account.\n"
+            f"It is kept separate from any key the calling application uses, and from OPENAI_API_KEY.\n"
+            f"{openai_cloud.MODEL_ENV} names the model; it has no default.\n"
+            f"  export {openai_cloud.KEY_ENV}='sk-...'\n"
+            f"  export {openai_cloud.MODEL_ENV}='<model name>'\n"
+            f"Until a measurement lists that model, its adverse-authority findings read UNVERIFIED.\n"
+        )
+    elif (
         missing_key is not None
         and missing_key != netpolicy.NETWORK_ENV
         and not verifier_key
@@ -385,11 +397,13 @@ async def check(
         print(f"refusing to run: {e}", file=sys.stderr)
         return 2
     statement = model_statement(verifier)
-    if statement["sends_to"] == "api.anthropic.com":
+    cloud_names = {"api.anthropic.com": "Anthropic", "api.openai.com": "OpenAI"}
+    if statement["sends_to"] in cloud_names:
         # Said before the gate runs, so a reader knows what leaves before it does.
         print(
             "CLOUD MODEL: this run sends the brief's position sentences, and the "
-            "text of candidate opinions,\nto Anthropic (api.anthropic.com). The "
+            f"text of candidate opinions,\nto {cloud_names[statement['sends_to']]} "
+            f"({statement['sends_to']}). The "
             "text is not cloaked. Unset BEACON_CLOUD_MODEL to stop this.",
             file=sys.stderr,
         )
@@ -463,8 +477,10 @@ async def check(
         # The status cannot say this: NOTHING_VERIFIED ranks below UNVERIFIED.
         print(f"            {zero}")
     if intake_record is not None:
-        # The text-layer label sits beside the status: it qualifies every finding below it.
-        for line in intake_record.get("text_layer", {}).get("lines", []):
+        # The text-layer label (PDF) or the Word file notes sit beside the status: they qualify
+        # every finding below them.
+        for line in (intake_record.get("text_layer", {}).get("lines", [])
+                     + intake_record.get("docx", {}).get("lines", [])):
             print(f"            {line}")
     # The status reports accusations only, so the review count is printed
     # beside it every time — a reader of the status alone never sees these.
@@ -739,7 +755,7 @@ async def intake(
     record_ids: dict[str, str] | None = None,
     record_adverse_search: bool = False,
 ) -> int:
-    """Convert a third party's PDF with the pinned converter, record both hashes, then check the text.
+    """Convert a filed PDF with the pinned converter, or read a Word .docx, record both hashes, then check the text.
 
     A refusal writes intake.json with the reason and exits EXIT_REFUSED (6) or
     EXIT_NO_INTAKE (7); it never reaches `check`. A refused audit log exits
@@ -776,7 +792,7 @@ def _verifier():
     from beacon.verifier.choose import default_verifier
 
     # One function chooses: the local model when configured, else the cloud
-    # model only when BEACON_CLOUD_MODEL=anthropic asks for it, else no model.
+    # model only when BEACON_CLOUD_MODEL asks for one, else no model.
     # A half-configured local model is named, never a reason to use the cloud.
     return default_verifier()
 
@@ -874,7 +890,7 @@ def main(argv: list[str] | None = None) -> int:
 
     intake_parser = sub.add_parser(
         "intake",
-        help="convert a filed PDF with the pinned converter, record its hashes, then check it",
+        help="convert a filed PDF with the pinned converter, or read a Word .docx, record its hashes, then check it",
     )
     intake_parser.add_argument("file", type=Path)
     intake_parser.add_argument(

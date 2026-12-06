@@ -648,9 +648,10 @@ class SubmissionGate:
             # run on the whole document. Record that positive marker; do NOT
             # infer it from `reached=False` (statute rows carry that too) or
             # from the shape of the findings (the proxy this replaces).
-            # A local model's adverse-authority finding is capped before it is
-            # added to the result and before the event counts its FLAGGED rows.
-            result.findings = _cap_local_adverse_findings(
+            # An adverse-authority finding from a verifier not on the measured
+            # list is capped before it is added to the result and before the
+            # event counts its FLAGGED rows.
+            result.findings = _cap_unmeasured_adverse_findings(
                 check.check_class, self._verifier, result.findings
             )
             if result.not_run:
@@ -1212,31 +1213,79 @@ def not_run_no_model_summary(check: CheckClass, missing: str) -> str:
     return f"{check_label(check)} was NOT RUN: no model is configured ({missing})"
 
 
-def _cap_local_adverse_findings(
+#: The verifiers, by (provider, model) as their identity gives them, whose
+#: adverse-authority findings may stay FLAGGED (read FOR REVIEW). Every other
+#: verifier is capped: a local model, a test double, a new cloud provider, or
+#: another model of a listed provider.
+#:
+#: ("anthropic", "claude-opus-4-8") keeps release 1's behaviour for the
+#: Anthropic default reasoning model; it is not a measurement (the coverage
+#: statement says the check's review rate has not been measured).
+#:
+#: ("openai", "gpt-6.2-sol") passed a pre-registered paired match against that
+#: Anthropic model on 104 development items (52 adverse, 52 not), in two pairs
+#: of runs on 2026-12-05: in each pair, the 95 percent paired interval on recall
+#: stayed above -12 points and on false accusation below +12 points (recall 50
+#: and 50 of 52 against 49 and 50; false accusations 0 against 0). It is
+#: measured relative to the Anthropic model, not in absolute terms. The name is
+#: OpenAI's alias: OpenAI lists no dated snapshot of it, so the entry holds for
+#: what OpenAI serves under that name, and a run's `model answered:` line names
+#: what replied. A dated name, or any other OpenAI model, is not on the list.
+#:
+#: A new entry needs a measurement that passes its pre-registered bar, and the
+#: owner's go.
+ADVERSE_MEASURED_VERIFIERS: frozenset[tuple[str, str]] = frozenset(
+    {("anthropic", "claude-opus-4-8"), ("openai", "gpt-6.2-sol")}
+)
+
+
+def _is_measured_adverse_verifier(verifier: Verifier) -> bool:
+    try:
+        identity = verifier.identity
+    except Exception:
+        return False
+    pair = (getattr(identity, "provider", None), getattr(identity, "model", None))
+    return pair in ADVERSE_MEASURED_VERIFIERS
+
+
+def _cap_unmeasured_adverse_findings(
     check_class: CheckClass, verifier: Verifier, findings: list[Finding]
 ) -> list[Finding]:
-    """Never FLAG an adverse finding a local model suggested.
+    """Never FLAG an adverse finding from a verifier not on the measured list.
 
-    What is not measured is this use of a local model, the adverse-authority
-    check. Every finding the check returns from a local model carries the
-    not-measured sentence on its basis; a FLAGGED one reads UNVERIFIED with the
-    model's own note kept. With any other provider nothing changes, and a run
+    An allowlist: only a (provider, model) in `ADVERSE_MEASURED_VERIFIERS` keeps
+    its findings as they are. For any other verifier, every finding the check
+    returns carries the not-measured sentence on its basis, and a FLAGGED one
+    reads UNVERIFIED with the model's own note kept. A local model gets the
+    local sentence; any other gets one that names its provider and model. A run
     with no adverse finding carries no sentence.
     """
     if check_class is not CheckClass.ADVERSE_AUTHORITY_OMISSION:
         return findings
-    identity = getattr(verifier, "identity", None)
-    if getattr(identity, "provider", None) != "local":
+    if _is_measured_adverse_verifier(verifier):
         return findings
+    try:
+        identity = verifier.identity
+    except Exception:
+        identity = None
+    provider = getattr(identity, "provider", None)
+    if provider == "local":
+        sentence = netpolicy.LOCAL_ADVERSE_UNMEASURED
+        prefix = netpolicy.LOCAL_ADVERSE_CAPPED_PREFIX
+    else:
+        model = getattr(identity, "model", None)
+        named = f"{provider}/{model}" if provider and model else "a verifier with no readable identity"
+        sentence = netpolicy.UNMEASURED_ADVERSE.format(model=named)
+        prefix = netpolicy.UNMEASURED_ADVERSE_CAPPED_PREFIX
     capped: list[Finding] = []
     for finding in findings:
         data = finding.model_dump()
-        data["basis"] = f"{finding.basis} {netpolicy.LOCAL_ADVERSE_UNMEASURED}"
+        data["basis"] = f"{finding.basis} {sentence}"
         if finding.determination is Determination.FLAGGED:
             data["determination"] = Determination.UNVERIFIED
             data["severity"] = None
             data["reached"] = True
-            data["summary"] = netpolicy.LOCAL_ADVERSE_CAPPED_PREFIX + finding.summary
+            data["summary"] = prefix + finding.summary
         capped.append(Finding(**data))
     return capped
 

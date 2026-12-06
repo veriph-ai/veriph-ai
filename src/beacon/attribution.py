@@ -68,9 +68,39 @@ _COMPLEMENT_CUE = (
 #: ending in "ing" ("funding"), a known limit of the rule.
 _COMPLEMENT_AFTER = r"(?::|\s*(?:that\b|[\"“]|not\b|[a-z]{2,}ing\b))"
 
-#: One to four capitalised tokens. Initials and internal punctuation allowed so
-#: "Raghu Ramanathan", "M. Fox" and "O'Brien" survive.
-_NAME = r"(?:[A-Z][\w'’\-]*\.?(?:\s+[A-Z][\w'’\-]*\.?){0,3})"  # noqa: RUF001
+#: The most capitalised tokens a name may hold. A press-office credit carries
+#: its titles and agency before the name ("NASA Associate Administrator Amit
+#: Kshatriya" is five), and a window of four cut that credit before the surname,
+#: which then accused a correct attribution. A credit longer than this is not
+#: cut: `extract_attributions` leaves its speaker unresolved (see
+#: `_runs_past_window`).
+MAX_NAME_TOKENS = 7
+
+#: Abbreviations whose period does not end a name: `Sen. Cindy Hyde-Smith`,
+#: `Mary St. John`, `Pat Lee Jr.`. Any other word ending in a period ends the
+#: name there, because that period is far more often a sentence end
+#: (`said Pat Lee. The agency …`). An abbreviation missing from this list, in
+#: front of a name, cuts the name at it: a known limit.
+_NAME_ABBREVIATIONS = (
+    "Mr|Mrs|Ms|Mx|Dr|Prof|Hon|Rev|Fr|Sr|Jr|Esq|St|Ste|Mt|Ft|Sen|Rep|Gov|Pres|"
+    "Lt|Gen|Col|Maj|Capt|Cmdr|Cdr|Adm|Sgt|Cpl|Pvt|Supt|Insp|Det|Atty|Amb|Sec|"
+    "Rt|Messrs|Mme|Mlle"
+)
+
+#: One name token: a listed abbreviation or an initial with its period, or a
+#: capitalised word with no period. Internal punctuation is allowed so
+#: "M. Fox" and "O'Brien" survive.
+_NAME_TOKEN = (
+    rf"(?:(?:{_NAME_ABBREVIATIONS})\.|[A-Z]\.|[A-Z][\w'’\-]*)"  # noqa: RUF001
+)
+
+#: One to `MAX_NAME_TOKENS` capitalised tokens, joined by spaces or tabs only:
+#: a name never runs across a line break ("Nelson.\n\nKey" was once a speaker).
+_NAME = rf"(?:{_NAME_TOKEN}(?:[ \t]+{_NAME_TOKEN}){{0,{MAX_NAME_TOKENS - 1}}})"
+
+#: What, straight after a name that follows its cue, shows the name ran past the
+#: window: another capitalised word on the same line.
+_MORE_NAME_RE = re.compile(r"[ \t]+[A-Z]")
 
 #: Capitalised words that begin sentences and are not speakers. Without this,
 #: every sentence opening with "The" or "This" before a reporting verb produces
@@ -213,6 +243,37 @@ _DASH_ATTRIB_RE = re.compile(
 #: How far from the cue a quotation may sit and still be the thing attributed.
 ANCHOR_WINDOW_CHARS = 200
 
+#: The longest curly quotation a credit may anchor to. `quoted_spans` stops at
+#: 600 characters, the bound quote integrity uses for a quotation in a brief. A
+#: press release quotes its speaker at more length than that (1,153 characters
+#: in one release), and a credit beside a quotation with no span fell back to
+#: REPORTED, so the source read the words as its own and accused a correct
+#: attribution. Only attribution reads these longer spans; quote integrity's
+#: bounds do not change.
+MAX_ATTRIBUTED_QUOTE_CHARS = 3000
+
+#: A curly quotation longer than `quoted_spans` reads. Curly marks have a
+#: direction and the body holds neither mark, so it cannot weld two quotations
+#: into one. It also holds no blank line: a long run between marks in different
+#: paragraphs is more likely two stray marks than one quotation.
+_LONG_CURLY_QUOTE_RE = re.compile(
+    rf"“((?:(?!\n[ \t]*\n)[^“”]){{601,{MAX_ATTRIBUTED_QUOTE_CHARS}}})”"
+)
+
+
+def _attribution_spans(text: str) -> list[tuple[int, int, str]]:
+    """The quoted spans a credit may anchor to, in document order.
+
+    Every span `quoted_spans` finds, plus each curly quotation of 601 to
+    `MAX_ATTRIBUTED_QUOTE_CHARS` characters within one paragraph.
+    """
+    spans = quoted_spans(text)
+    spans.extend(
+        (match.start(), match.end(), match.group(1))
+        for match in _LONG_CURLY_QUOTE_RE.finditer(text)
+    )
+    return sorted(spans)
+
 #: A quotation in a *different sentence* is not what a cue attributes, however
 #: close it sits. Without this, `"…," McCormack said. Its tooling, Fox says, …`
 #: hands McCormack's words to Fox — inventing exactly the kind of misattribution
@@ -242,7 +303,8 @@ class AttributionClaim:
     """One assertion that a named party produced some content."""
 
     speaker: str | None
-    """The resolved name, or None when the subject is a pronoun."""
+    """The resolved name, or None when the subject is a pronoun or a name that
+    runs past `MAX_NAME_TOKENS` after its cue."""
 
     speaker_surface: str
     """What actually appeared in the text."""
@@ -257,7 +319,8 @@ class AttributionClaim:
 
     @property
     def resolved(self) -> bool:
-        """False when the speaker is a pronoun and needs coreference."""
+        """False when the speaker is a pronoun and needs coreference, or a name
+        too long to read whole."""
         return self.speaker is not None
 
     @property
@@ -291,6 +354,24 @@ def _classify_speaker(surface: str) -> tuple[str | None, bool]:
     return cleaned, True
 
 
+def _runs_past_window(
+    pattern: re.Pattern[str], text: str, match: re.Match[str]
+) -> bool:
+    """Whether a name after its cue was cut by the window, not by the text.
+
+    A cut name is never compared: its last word may be a given name, so a
+    correct credit would read as someone else. The claim is kept, with its
+    speaker unresolved, so a source that holds it abstains instead of accusing.
+
+    Only the patterns whose name follows its cue can cut a name before its
+    surname. A name before its cue that runs past the window loses words at its
+    front, and keeps the surname the comparison turns on.
+    """
+    if pattern not in (_INVERTED_RE, _ACCORDING_TO_RE, _PER_RE):
+        return False
+    return _MORE_NAME_RE.match(text, match.end("name")) is not None
+
+
 def _pronoun_takes_no_appositive(speaker: str | None) -> bool:
     """Whether a classified speaker is a pronoun, which takes no appositive.
 
@@ -312,7 +393,7 @@ def _excerpt(text: str, start: int, end: int) -> str:
 
 def extract_attributions(text: str) -> list[AttributionClaim]:
     """Every attribution claim in the document, in order, de-duplicated by span."""
-    spans = quoted_spans(text)
+    spans = _attribution_spans(text)
     claims: dict[tuple[int, int], AttributionClaim] = {}
 
     patterns = (
@@ -338,6 +419,9 @@ def extract_attributions(text: str) -> list[AttributionClaim]:
                 text[: match.start("name")]
             ):
                 continue
+
+            if _runs_past_window(pattern, text, match):
+                speaker = None
 
             cue_start, cue_end = match.start("cue"), match.end("cue")
 

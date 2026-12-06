@@ -994,6 +994,11 @@ def test_the_module_is_registered_nowhere():
         # other module allowed to name it.
         if path.resolve() == (SRC_ROOT / "beacon" / "verifier" / "choose.py").resolve():
             continue
+        # openai_cloud.py subclasses the local client for the hosted API (fixed
+        # host, its own key); it is built only by choose.py too, and its own
+        # tests are in tests/test_openai_verifier.py.
+        if path.resolve() == (SRC_ROOT / "beacon" / "verifier" / "openai_cloud.py").resolve():
+            continue
         text = path.read_text(encoding="utf-8")
         relative = path.relative_to(SRC_ROOT).as_posix()
         exempt = MODULE_MENTION_EXEMPT.get(relative)

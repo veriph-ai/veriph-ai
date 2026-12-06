@@ -266,6 +266,7 @@ def test_verify_adverse_authority_states_rule_3_3_a_2_with_its_conditions():
 def test_the_whole_document_tools_say_what_leaves_the_machine(tool):
     desc = _tool_descriptions()[tool].lower()
     assert "anthropic api" in desc
+    assert "openai api" in desc
     assert "composes search queries" in desc
     assert "courtlistener api" in desc
     assert "always, even when a local courtlistener store is installed" in desc

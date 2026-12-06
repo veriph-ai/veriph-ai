@@ -195,6 +195,11 @@ CLASSES = {
         "the local model verifier",
         "tests/test_local_clients_network.py",
     ),
+    ("beacon.verifier.openai_cloud", "httpx"): (
+        "gated",
+        "the OpenAI cloud verifier",
+        "tests/test_openai_verifier.py",
+    ),
     ("beacon.bias_reviewer", "httpx"): (
         "gated",
         "the bias reviewer",
@@ -202,7 +207,7 @@ CLASSES = {
     ),
 }
 
-#: The 15 (module, library, kind) triples above, as a second literal. The test
+#: The 16 (module, library, kind) triples above, as a second literal. The test
 #: asserts the dict's triples equal this, so a class cannot be changed silently.
 FROZEN_CLASSES = [
     ("beacon.cli", "httpx", "gated"),
@@ -220,6 +225,7 @@ FROZEN_CLASSES = [
     ("beacon.user_settings", "subprocess", "local process"),
     ("beacon.verifier.local", "httpx", "gated"),
     ("beacon.bias_reviewer", "httpx", "gated"),
+    ("beacon.verifier.openai_cloud", "httpx", "gated"),
 ]
 
 

@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+import beacon.gate as gate_module
 import beacon.mcp_server as mcp_server
 import conftest
 from beacon import cli, netpolicy
@@ -227,7 +228,7 @@ def test_cloud_model_refuses_any_other_value(monkeypatch, value):
     with pytest.raises(netpolicy.NetworkSettingInvalid) as excinfo:
         netpolicy.cloud_model()
     assert str(excinfo.value) == (
-        'BEACON_CLOUD_MODEL must be "anthropic" or "off" (unset means off); '
+        'BEACON_CLOUD_MODEL must be "anthropic", "openai" or "off" (unset means off); '
         f"got {value!r}"
     )
 
@@ -395,7 +396,7 @@ def test_the_none_statement(monkeypatch):
         "statement": (
             "model: none configured; the model checks are NOT RUN (set "
             "BEACON_LOCAL_VERIFIER_URL and BEACON_LOCAL_VERIFIER_MODEL, or "
-            "BEACON_CLOUD_MODEL=anthropic)"
+            "BEACON_CLOUD_MODEL=anthropic or openai)"
         ),
     }
 
@@ -576,7 +577,7 @@ def test_the_check_run_with_no_model_says_none_answered(monkeypatch, tmp_path, c
     assert (
         "model: none configured; the model checks are NOT RUN (set "
         "BEACON_LOCAL_VERIFIER_URL and BEACON_LOCAL_VERIFIER_MODEL, or "
-        "BEACON_CLOUD_MODEL=anthropic)" in out
+        "BEACON_CLOUD_MODEL=anthropic or openai)" in out
     )
     assert "model answered: none" in out
     assert len(conftest.ATTEMPTS) == before
@@ -645,7 +646,7 @@ def test_the_invalid_cloud_value_is_a_usage_error_in_check(monkeypatch, tmp_path
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        'refusing to run: BEACON_CLOUD_MODEL must be "anthropic" or "off" '
+        'refusing to run: BEACON_CLOUD_MODEL must be "anthropic", "openai" or "off" '
         "(unset means off); got 'Anthropic'\n"
     )
     assert len(conftest.ATTEMPTS) == before
@@ -801,10 +802,10 @@ def test_doctor_with_no_model(monkeypatch, tmp_path, capsys):
     assert (
         "[ warn ] model: none configured; the model checks are NOT RUN (set "
         "BEACON_LOCAL_VERIFIER_URL and BEACON_LOCAL_VERIFIER_MODEL, or "
-        "BEACON_CLOUD_MODEL=anthropic)" in out
+        "BEACON_CLOUD_MODEL=anthropic or openai)" in out
     )
     assert (
-        "needs CourtListener + a model (local, or BEACON_CLOUD_MODEL=anthropic)"
+        "needs CourtListener + a model (local, or BEACON_CLOUD_MODEL=anthropic or openai)"
         in out
     )
     assert (
@@ -1186,15 +1187,36 @@ def test_a_local_models_adverse_finding_is_never_flagged(tmp_path):
     assert events[0]["flagged"] == 0
 
 
-def test_a_non_local_adverse_finding_is_unchanged(tmp_path):
-    verdict, _ = _run_gate(
-        tmp_path, StubVerifier(), _adverse_registry(_adverse_findings())
-    )
+class _IdentityStub(StubVerifier):
+    """A test double that reports the given provider and model."""
 
-    rows = [
+    def __init__(self, provider, model):
+        super().__init__()
+        self._pair = (provider, model)
+
+    @property
+    def identity(self):
+        return VerifierIdentity(
+            provider=self._pair[0], model=self._pair[1], tier=ModelTier.REASONING
+        )
+
+
+def _adverse_rows(verdict):
+    return [
         f for f in verdict.findings
         if f.check is CheckClass.ADVERSE_AUTHORITY_OMISSION
     ]
+
+
+@pytest.mark.parametrize(
+    "provider, model", sorted(gate_module.ADVERSE_MEASURED_VERIFIERS)
+)
+def test_a_measured_verifiers_adverse_finding_is_unchanged(tmp_path, provider, model):
+    verdict, _ = _run_gate(
+        tmp_path, _IdentityStub(provider, model), _adverse_registry(_adverse_findings())
+    )
+
+    rows = _adverse_rows(verdict)
     assert [f.determination for f in rows] == [
         Determination.FLAGGED,
         Determination.VERIFIED,
@@ -1202,6 +1224,71 @@ def test_a_non_local_adverse_finding_is_unchanged(tmp_path):
     ]
     for finding in rows:
         assert not finding.basis.endswith(netpolicy.LOCAL_ADVERSE_UNMEASURED)
+        assert "is not measured" not in finding.basis
+
+
+def test_the_measured_list_is_the_anthropic_default_and_gpt_6_2_sol():
+    expected = frozenset(
+        {
+            ("anthropic", AnthropicVerifier.DEFAULT_MODELS[ModelTier.REASONING]),
+            ("openai", "gpt-6.2-sol"),
+        }
+    )
+    assert expected == gate_module.ADVERSE_MEASURED_VERIFIERS
+
+
+@pytest.mark.parametrize(
+    "provider, model",
+    [
+        ("openai", "gpt-any"),  # a new cloud provider, before its measurement
+        ("openai", "gpt-6.2-sol-2027-01-01"),  # a dated name is a different entry
+        ("openai", "gpt-6.2-astra"),  # another model of a measured provider
+        ("stub", "stub-v0"),  # the plain test double
+        ("caller", "x"),  # any unknown provider
+        ("anthropic", "claude-some-other-model"),  # another model of a listed provider
+    ],
+)
+def test_an_unmeasured_verifiers_adverse_finding_is_capped(tmp_path, provider, model):
+    verdict, audit = _run_gate(
+        tmp_path, _IdentityStub(provider, model), _adverse_registry(_adverse_findings())
+    )
+
+    rows = _adverse_rows(verdict)
+    assert len(rows) == 3
+    assert all(f.determination is not Determination.FLAGGED for f in rows)
+    capped = rows[0]
+    assert capped.determination is Determination.UNVERIFIED
+    assert capped.summary.startswith(netpolicy.UNMEASURED_ADVERSE_CAPPED_PREFIX)
+    assert capped.severity is None and capped.reached is True
+    assert capped.model_notes == "the model's own words"
+    sentence = netpolicy.UNMEASURED_ADVERSE.format(model=f"{provider}/{model}")
+    for finding in rows:
+        assert finding.basis.endswith(sentence)
+    events = [
+        r.payload for r in audit
+        if r.payload.get("check") == str(CheckClass.ADVERSE_AUTHORITY_OMISSION)
+        and r.payload.get("status") == "ok"
+    ]
+    assert len(events) == 1 and events[0]["flagged"] == 0
+
+
+def test_a_verifier_whose_identity_raises_is_capped(tmp_path):
+    class _NoIdentity(StubVerifier):
+        @property
+        def identity(self):
+            raise RuntimeError("no identity")
+
+    findings = _cap_unmeasured(_NoIdentity(), _adverse_findings())
+    assert findings[0].determination is Determination.UNVERIFIED
+    assert findings[0].basis.endswith(
+        netpolicy.UNMEASURED_ADVERSE.format(model="a verifier with no readable identity")
+    )
+
+
+def _cap_unmeasured(verifier, findings):
+    return gate_module._cap_unmeasured_adverse_findings(
+        CheckClass.ADVERSE_AUTHORITY_OMISSION, verifier, list(findings)
+    )
 
 
 def test_the_sentence_is_not_added_to_another_check_from_a_local_model(tmp_path):

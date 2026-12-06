@@ -412,6 +412,7 @@ INTAKE_LABELS = {
     "converter": "Text extracted from the original by",
     "notice": "Hidden-text notice (PDF intake)",
     "text_layer": "Text layer (PDF intake)",
+    "docx": "Word file notes (Word intake)",
 }
 
 
@@ -424,6 +425,8 @@ def _intake_rows(intake: Mapping[str, object], document_digest: str) -> list[str
             f"intake text digest {text['content_digest']} is not the document digest "
             f"{document_digest} — the record would tie a file to text it did not check"
         )
+    if intake["original"].get("detected_type") == "docx":
+        return _docx_intake_rows(intake)
     original, converter, notice = intake["original"], intake["converter"], intake["hidden_text_notice"]
     layer = intake.get("text_layer")
     # Fail closed: an intake'd PDF's record never lacks the text-layer row, and a row that
@@ -440,6 +443,24 @@ def _intake_rows(intake: Mapping[str, object], document_digest: str) -> list[str
         f"| {INTAKE_LABELS['converter']} | {converter['version']} — `{args}` — `{cleaning['name']}` source sha256 `{cleaning['source_sha256']}` — {intake['pages']} pages |",
         f"| {INTAKE_LABELS['notice']} | {notice['text']} |",
         *(f"| {INTAKE_LABELS['text_layer']} | {line} |" for line in layer["lines"]),
+    ]
+
+
+def _docx_intake_rows(intake: Mapping[str, object]) -> list[str]:
+    """The intake rows for a Word file. Fail closed as for a PDF: the notes row is never missing,
+    and a row that fired never lacks its line. Nothing fired prints one row saying so."""
+    original, converter, notes = intake["original"], intake["converter"], intake.get("docx")
+    if not notes or notes.get("state") not in ("labelled", "not_labelled"):
+        raise ValueError("Word intake record carries no notes row; refusing to render a record without it")
+    if notes["state"] == "labelled" and not notes.get("lines"):
+        raise ValueError("Word intake notes row is labelled but carries no line; refusing")
+    lines = notes["lines"] or ["No tracked changes, text marked hidden, text boxes or comments were found. "
+                               "Text hidden by a style or by its color is not detected."]
+    return [
+        f"| {INTAKE_LABELS['original']} | `{original['name']}` sha256 `{original['sha256']}` |",
+        f"| {INTAKE_LABELS['converter']} | {converter['version']} — {converter['library']} — "
+        f"{intake['paragraphs']} paragraphs, {intake['footnotes']} footnotes, {intake['endnotes']} endnotes |",
+        *(f"| {INTAKE_LABELS['docx']} | {line} |" for line in lines),
     ]
 
 

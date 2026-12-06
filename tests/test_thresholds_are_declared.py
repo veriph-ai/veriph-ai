@@ -46,6 +46,8 @@ def _left_out(mod: str) -> bool:
 DECLARED: dict[str, tuple[float, str, str]] = {
     "beacon.attribution:ANCHOR_WINDOW_CHARS": (200, "claim", "db35154 2026-07-28"),
     "beacon.attribution:MAX_EXCERPT_CHARS": (300, "operational", "db35154 2026-07-28"),  # display length of the attribution inventory
+    "beacon.attribution:MAX_NAME_TOKENS": (7, "claim", "title-word fix 2026-11-27"),  # words a credit may hold; a longer one is left unresolved, never cut
+    "beacon.attribution:MAX_ATTRIBUTED_QUOTE_CHARS": (3000, "claim", "title-word fix 2026-11-27"),  # longest curly quotation a credit anchors to; quote integrity keeps 600
     "beacon.attribution_reported:MAX_WINDOWS": (8, "operational", "attribution tier 2"),  # windows sent to the verifier for one reported claim
     "beacon.attribution_reported:MAX_WINDOW_CHARS": (6000, "operational", "attribution tier 2"),  # characters across the windows sent for one reported claim
     "beacon.attribution_reported:OWN_TEXT_MIN_WORD_CHARS": (4, "claim", "M10 C1 brief f12929d1 2026-11-27"),  # own-text rule: a content word has at least this many characters; frozen for arm C
@@ -117,6 +119,7 @@ DECLARED: dict[str, tuple[float, str, str]] = {
     "beacon.groundtruth.courtlistener:MIN_TEXT_FOR_ABSENCE_CLAIM": (1000, "claim", "8c56b2e 2026-08-20"),
     "beacon.groundtruth.courtlistener:MIN_TEXT_FOR_HOLDING_CLAIM": (2000, "claim", "7cea734 2026-08-21"),
     "beacon.groundtruth.courtlistener:MAX_CLAIMANTS_FOR_DISAMBIGUATION": (9, "claim", "d82cc19 2026-09-03"),
+    "beacon.groundtruth.courtlistener:MAX_OPINIONS_READ": (6, "claim", "API sub-opinion pick 2026-12-05"),  # how many listed opinions API mode reads for the court's own
     "beacon.groundtruth.courtlistener_quota:BOUNDARY_RETRY_AFTER": (5.0, "operational", "b2a89bd 2026-09-02"),  # transport: classifies a Retry-After, changes no verdict
     "beacon.groundtruth.courtlistener_quota:RESUME_SLOTS": (10, "operational", "35b6bed 2026-09-02"),  # transport: quota pacing
     "beacon.groundtruth.local_store:PRINTED_CAPTION_CHARS": (4000, "claim", "pre-registered 2026-10-01"),  # the head a printed-caption check reads from
@@ -163,6 +166,11 @@ DECLARED: dict[str, tuple[float, str, str]] = {
     "beacon.text_layer:MAX_STREAMS": (4000, "operational", "2026-10-12: content and form streams fetched per PDF before not_checked"),
     "beacon.intake:EXIT_REFUSED": (6, "operational", "intake 2026-10-12"),
     "beacon.intake:EXIT_NO_INTAKE": (7, "operational", "intake 2026-10-12"),
+    "beacon.docx_text:MAX_PART_B": (67108864, "operational", "Word intake 2026-12-05"),
+    "beacon.docx_text:MAX_MEMBERS": (10000, "operational", "Word intake 2026-12-05"),
+    "beacon.verifier.openai_cloud:OPENAI_MIN_REPLY_TOKENS": (4096, "operational", "OpenAI verifier 2026-12-05"),
+    "beacon.docx_text:MAX_DEPTH": (256, "operational", "Word intake review fix 2026-12-05"),
+    "beacon.docx_text:_STEP": (1048576, "operational", "Word intake review fix 2026-12-05"),
     "beacon.cli:EXIT_RECORD_NOT_WRITTEN": (8, "operational", "record 2026-10-12"),
     "beacon.store_build:REPORT_EVERY": (100_000, "operational", "store_build 2026-10-15"),  # progress-print cadence only
 }

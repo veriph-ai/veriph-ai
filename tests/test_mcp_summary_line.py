@@ -20,12 +20,23 @@ import json
 import beacon.mcp_server as m
 from beacon.checks.adverse_authority import AdverseAuthorityOmissionCheck
 from beacon.checks.base import CheckRegistry
-from beacon.gate import SubmissionGate, default_registry
+from beacon.gate import ADVERSE_MEASURED_VERIFIERS, SubmissionGate, default_registry
 from beacon.groundtruth.courtlistener import GroundTruthSource, Resolution
 from beacon.provenance import AuditLog
-from beacon.schema import Authority, CheckClass, FindingMode, MatterContext, VerificationRequest
+from beacon.schema import (
+    Authority,
+    CheckClass,
+    FindingMode,
+    MatterContext,
+    VerificationRequest,
+)
 from beacon.statutes import StatuteIndex
-from beacon.verifier.base import Adjudication, StubVerifier
+from beacon.verifier.base import (
+    Adjudication,
+    ModelTier,
+    StubVerifier,
+    VerifierIdentity,
+)
 
 #: One cited case, in a federal reporter, with no year.
 CITED = "The rule is settled. See Jones v. Buchanan, 325 F.3d 520."
@@ -77,8 +88,20 @@ class _Source(GroundTruthSource):
         return []
 
 
+class _MeasuredStub(StubVerifier):
+    """A prompt-keyed fake that reports the identity of a verifier on the gate's
+    measured list, so its adverse findings are not capped (the cap's own tests
+    are in tests/test_verifier_choice.py)."""
+
+    @property
+    def identity(self) -> VerifierIdentity:
+        provider, model = "anthropic", "claude-opus-4-8"
+        assert (provider, model) in ADVERSE_MEASURED_VERIFIERS
+        return VerifierIdentity(provider=provider, model=model, tier=ModelTier.REASONING)
+
+
 def _verifier(adverse: str = "ADVERSE") -> StubVerifier:
-    return StubVerifier(responses={
+    return _MeasuredStub(responses={
         "The brief advances the legal position": Adjudication(
             answer="separate but equal", reasoning="query"),
         "BIND the stated forum": Adjudication(answer="BINDING", reasoning="binds"),

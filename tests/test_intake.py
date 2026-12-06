@@ -262,9 +262,12 @@ def test_exit_codes_are_distinct_from_checks():
     assert I.EXIT_REFUSED != I.EXIT_NO_INTAKE
 
 
-def test_a_docx_is_held_not_converted(env):
-    rec = _refused(env, F.docx_shaped(), name="brief.docx", code=I.EXIT_NO_INTAKE)
-    assert "no intake is built" in rec["reason"]
+def test_a_docx_shaped_file_that_is_not_a_real_zip_is_refused(env):
+    """Word intake exists now (tests/test_docx_intake.py), so a .docx is read, not held. These
+    bytes only start like a zip, so the reader refuses them as malformed; a zip that is not a
+    Word file is held, and test_docx_intake.py tests that."""
+    rec = _refused(env, F.docx_shaped(), name="brief.docx", code=I.EXIT_REFUSED)
+    assert "malformed" in rec["reason"]
     # No client-facing "send the PDF".
     assert "send" not in rec["reason"].lower()
 

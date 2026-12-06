@@ -937,7 +937,8 @@ _NO_ROW_CASES = (
 #: the audit without a query row.
 _EGRESS_NOTE = (
     "What leaves the machine: when adverse-authority analysis runs, the "
-    "draft's positions are sent to the Anthropic API, where a model "
+    "draft's positions are sent to the configured model (the Anthropic API, "
+    "the OpenAI API, or a local model), where a model "
     "composes search queries — one call per selected position, at most "
     f"{AdverseAuthorityOmissionCheck.max_positions} positions per draft. "
     "A position is the draft's own sentence, sent verbatim, not a "

@@ -1,8 +1,8 @@
 """The one place that chooses which model verifier a run uses.
 
 The choice, in order: a local model when both of its settings are set; else the
-cloud model only when ``BEACON_CLOUD_MODEL=anthropic`` asks for it; else no
-model. A key alone never builds the cloud verifier.
+cloud model only when ``BEACON_CLOUD_MODEL`` asks for one (``anthropic`` or
+``openai``); else no model. A key alone never builds a cloud verifier.
 
 Every other module that wants a verifier calls `default_verifier()` here rather
 than constructing one, so there is one place to read to know what a run uses.
@@ -23,6 +23,7 @@ from beacon.verifier.base import (
     VerifierIdentity,
 )
 from beacon.verifier.local import LocalOpenAIVerifier
+from beacon.verifier.openai_cloud import OPENAI_HOST, OpenAICloudVerifier
 
 _URL_ENV = "BEACON_LOCAL_VERIFIER_URL"
 _MODEL_ENV = "BEACON_LOCAL_VERIFIER_MODEL"
@@ -88,6 +89,8 @@ def default_verifier() -> Verifier:
         return NoModelVerifier()
     if cloud == "anthropic":
         return AnthropicVerifier(tier=ModelTier.REASONING)
+    if cloud == "openai":
+        return OpenAICloudVerifier()
     return NoModelVerifier()
 
 
@@ -189,6 +192,39 @@ def model_statement(verifier, *, reported_speech: bool | None = None) -> dict[st
 
         reported_speech = REPORTED_SPEECH_THIS_RELEASE
     clause = REPORTED_SPEECH_CLAUSE if reported_speech else ""
+    # Before the local branch: the OpenAI verifier is a subclass of the local one.
+    if isinstance(verifier, OpenAICloudVerifier):
+        provider, model = _identity_parts(verifier)
+        missing = verifier.credential_missing()
+        if missing == netpolicy.NETWORK_ENV:
+            statement = (
+                "model: OpenAI was chosen by BEACON_CLOUD_MODEL=openai, but "
+                "BEACON_NETWORK is off; nothing is sent and the model checks are "
+                "NOT RUN"
+            )
+            sends_to = None
+        elif missing is not None:
+            statement = (
+                f"model: OpenAI was chosen by BEACON_CLOUD_MODEL=openai, but "
+                f"{missing} is unset; nothing is sent and the model checks are "
+                "NOT RUN"
+            )
+            sends_to = None
+        else:
+            statement = (
+                f"model: OpenAI ({OPENAI_HOST}), model {model}, chosen by "
+                "BEACON_CLOUD_MODEL=openai; sent: the brief's position sentences, "
+                "and the text of candidate opinions; the text is not cloaked"
+                + clause
+            )
+            sends_to = OPENAI_HOST
+        return {
+            "verifier": provider,
+            "model": model,
+            "sends_to": sends_to,
+            "statement": statement,
+        }
+
     if isinstance(verifier, LocalOpenAIVerifier):
         url = os.environ.get(_URL_ENV)
         host = _host_of(url)
@@ -209,9 +245,10 @@ def model_statement(verifier, *, reported_speech: bool | None = None) -> dict[st
                 + clause
             )
             sends_to = host
-            if netpolicy.cloud_model() == "anthropic":
+            cloud = netpolicy.cloud_model()
+            if cloud is not None:
                 statement += (
-                    "; BEACON_CLOUD_MODEL=anthropic is set but not used, because "
+                    f"; BEACON_CLOUD_MODEL={cloud} is set but not used, because "
                     "the local model is configured"
                 )
         provider, model = _identity_parts(verifier)
@@ -264,7 +301,7 @@ def model_statement(verifier, *, reported_speech: bool | None = None) -> dict[st
             "statement": (
                 "model: none configured; the model checks are NOT RUN (set "
                 "BEACON_LOCAL_VERIFIER_URL and BEACON_LOCAL_VERIFIER_MODEL, or "
-                "BEACON_CLOUD_MODEL=anthropic)"
+                "BEACON_CLOUD_MODEL=anthropic or openai)"
             ),
         }
 

@@ -448,24 +448,34 @@ def _is_sentence_boundary(text: str, position: int) -> bool:
     return len(token) != 1
 
 
-def split_sentences(text: str) -> list[str]:
-    """Split into sentences without severing case names at 'v.'."""
+def split_sentence_spans(text: str) -> list[tuple[int, int]]:
+    """The (start, end) of each sentence in `text`, in order.
+
+    The boundaries are found here and nowhere else; `split_sentences` reads its
+    sentences from these spans. Each piece between two boundaries is trimmed as
+    `str.strip()` trims it, so `text[a:b] == text[start:boundary].strip()`, and a
+    piece that is empty after the trim gives no span.
+    """
     boundaries = [
         match.start()
         for match in _SENTENCE_BOUNDARY_RE.finditer(text)
         if _is_sentence_boundary(text, match.start())
     ]
-    sentences: list[str] = []
+    spans: list[tuple[int, int]] = []
     start = 0
-    for boundary in boundaries:
-        chunk = text[start:boundary].strip()
-        if chunk:
-            sentences.append(chunk)
-        start = boundary
-    tail = text[start:].strip()
-    if tail:
-        sentences.append(tail)
-    return sentences
+    for end in [*boundaries, len(text)]:
+        piece = text[start:end]
+        a = start + len(piece) - len(piece.lstrip())
+        b = start + len(piece.rstrip())
+        if a < b:
+            spans.append((a, b))
+        start = end
+    return spans
+
+
+def split_sentences(text: str) -> list[str]:
+    """Split into sentences without severing case names at 'v.'."""
+    return [text[a:b] for a, b in split_sentence_spans(text)]
 
 _QUOTE_RE = re.compile(r"[\"“]([^\"”]{20,600})[\"”]")
 
@@ -1385,7 +1395,8 @@ def extract_claims(text: str, *, min_length: int = 40) -> list[Claim]:
 
     corrupted = extraction_is_corrupted(text)
 
-    sentences = split_sentences(text)
+    sentence_spans = split_sentence_spans(text)
+    sentences = [text[a:b] for a, b in sentence_spans]
     # Each claim's sentence and the (start, end) of each citation in it, for
     # `beacon.name_binding`, which reads the caption printed before a citation.
     claim_texts: list[str] = []
@@ -1423,6 +1434,7 @@ def extract_claims(text: str, *, min_length: int = 40) -> list[Claim]:
             quoted_text=quotes[0] if quotes else None,
             quoted_texts=quotes,
             locator=f"sentence {index + 1}",
+            span=sentence_spans[index],
         )
 
         # 🔑 BIND A PROPOSITION ACROSS THE SENTENCE BOUNDARY.

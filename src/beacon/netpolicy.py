@@ -208,7 +208,7 @@ CLOUD_MODEL_ENV = "BEACON_CLOUD_MODEL"
 
 
 def cloud_model() -> str | None:
-    """None for unset or exactly ``off``; ``anthropic`` for exactly ``anthropic``.
+    """None for unset or exactly ``off``; ``anthropic`` or ``openai`` for exactly that value.
 
     Any other value raises `NetworkSettingInvalid`, the empty value included.
     The setting is read at every call, case-sensitive, and nothing is stripped.
@@ -216,10 +216,10 @@ def cloud_model() -> str | None:
     value = os.environ.get(CLOUD_MODEL_ENV)
     if value is None or value == "off":
         return None
-    if value == "anthropic":
-        return "anthropic"
+    if value in ("anthropic", "openai"):
+        return value
     raise NetworkSettingInvalid(
-        f'BEACON_CLOUD_MODEL must be "anthropic" or "off" (unset means off); '
+        f'BEACON_CLOUD_MODEL must be "anthropic", "openai" or "off" (unset means off); '
         f"got {value!r}"
     )
 
@@ -236,3 +236,15 @@ LOCAL_ADVERSE_UNMEASURED = (
     "accuracy figure applies to it."
 )
 LOCAL_ADVERSE_CAPPED_PREFIX = "UNVERIFIED (a local model's suggestion, not measured): "
+
+#: The same cap for any other verifier not on the gate's measured list
+#: (`gate.ADVERSE_MEASURED_VERIFIERS`), for example a cloud provider whose use
+#: for this check has not passed a measurement. `{model}` is the verifier's
+#: provider and model, as its identity gives them.
+UNMEASURED_ADVERSE = (
+    "This finding came from {model}. This model's use for the adverse-authority "
+    "check is not measured, so it is never FLAGGED: a finding that would be "
+    "FLAGGED reads UNVERIFIED, with the model's note kept. No accuracy figure "
+    "applies to it."
+)
+UNMEASURED_ADVERSE_CAPPED_PREFIX = "UNVERIFIED (a model's suggestion, not measured for this check): "
