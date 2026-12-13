@@ -65,12 +65,18 @@ delete exactly the historical entities a case-law corpus needs. See
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, timedelta
 from enum import StrEnum
 from functools import lru_cache
 
 #: The `reporters_db` release this module's claims were verified against, and the
-#: date a human confirmed them. ⚠️ BOTH must be updated together, and updating the
+#: date a human confirmed them. ⚠️ It is a record of that verification, NOT the list a
+#: run reads: `_enumeration` reads the `reporters_db` installed at run time, whatever
+#: the install resolved (3.2.69 with constraints.txt). `installed_version` names that
+#: one in every message. ⚠️ BOTH must be updated together, and updating the
 #: date without re-running `tests/test_reporter_universe.py` defeats tier 1.
 PINNED_VERSION = "3.2.66"
 PINNED_AT = date(2026, 8, 31)
@@ -128,9 +134,52 @@ def _enumeration() -> frozenset[str] | None:
     return frozenset(out) or None
 
 
+def installed_version() -> str:
+    """The installed `reporters_db` version as a phrase, never a blank or a guess."""
+    try:
+        from importlib.metadata import version
+
+        found = (version("reporters-db") or "").strip()
+    except Exception:
+        found = None
+    return f"reporters_db {found}" if found else "reporters_db (its installed version could not be read)"
+
+
+#: The date one verification run started with, set by `one_run_date` for the run.
+_RUN_DATE: ContextVar[date | None] = ContextVar("reporter_run_date", default=None)
+
+
+def run_date() -> date:
+    """The date of the current run, or today's date outside a run.
+
+    Every reader in one run gets the same date, so a run that crosses midnight on the
+    list's last day gives one answer: the gate's lane, a citation source's `_precheck`
+    and the ordinal check alike."""
+    started = _RUN_DATE.get()
+    return started if started is not None else date.today()
+
+
+@contextmanager
+def one_run_date() -> Iterator[date]:
+    """Read the date once for the run inside; a nested run keeps the outer date."""
+    if _RUN_DATE.get() is not None:
+        yield _RUN_DATE.get()
+        return
+    token = _RUN_DATE.set(date.today())
+    try:
+        yield _RUN_DATE.get()
+    finally:
+        _RUN_DATE.reset(token)
+
+
+def list_available() -> bool:
+    """Could the reporter list be loaded on this machine?"""
+    return _enumeration() is not None
+
+
 def pin_is_stale(today: date | None = None) -> bool:
     """Has nobody re-verified the enumeration within MAX_PIN_AGE?"""
-    return ((today or date.today()) - PINNED_AT) > MAX_PIN_AGE
+    return ((today or run_date()) - PINNED_AT) > MAX_PIN_AGE
 
 
 def classify_series(reporter: str | None, *, today: date | None = None) -> SeriesVerdict:
@@ -161,18 +210,26 @@ def coverage_note(*, today: date | None = None) -> str:
     """
     if pin_is_stale(today):
         return (
-            "REPORTER-SERIES CHECK INACTIVE. Beacon's reporter enumeration was "
+            "REPORTER-SERIES CHECK INACTIVE. veriph.ai's reporter enumeration was "
             f"last verified against reporters_db {PINNED_VERSION} on "
             f"{PINNED_AT.isoformat()}, more than {MAX_PIN_AGE.days} days ago. "
             "No citation was assessed for an impossible reporter series, and no "
             "absence below is evidence about any citation."
         )
+    if not list_available():
+        return (
+            "REPORTER-SERIES CHECK NOT RUN. The reporter list (reporters_db) could "
+            "not be loaded on this machine, so no citation was assessed for an "
+            "impossible reporter series, and no absence below is evidence about any "
+            "citation."
+        )
     return (
-        "Reporter series were checked against reporters_db "
-        f"{PINNED_VERSION}, a curated enumeration of American reporters "
-        f"maintained by Free Law Project, verified {PINNED_AT.isoformat()}. A "
-        "series absent from that enumeration is reported as not existing AS OF "
-        "THAT DATE. New reporter series are created from time to time; a "
+        f"Reporter series were checked against the installed {installed_version()}, "
+        "a curated enumeration of American reporters maintained by Free Law "
+        "Project. The series this check treats as impossible were last verified "
+        f"on {PINNED_AT.isoformat()} against reporters_db {PINNED_VERSION}. A "
+        "series absent from that enumeration is reported as not in it as of "
+        "that date. New reporter series are created from time to time; a "
         "citation to a series published after that date would be reported "
         "incorrectly, which is why the check disables itself when the "
         "enumeration is not re-verified."

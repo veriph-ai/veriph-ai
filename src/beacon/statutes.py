@@ -407,9 +407,11 @@ def load_default() -> StatuteIndex | IndexUnavailable:
 def default_dirs() -> list[Path]:
     """Where the index is looked for when $BEACON_STATUTE_DIR is unset: the per-user
     data directory. No machine-specific path is built in; an index anywhere else is
-    named with $BEACON_STATUTE_DIR."""
-    data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
-    return [Path(data_home) / "beacon" / "statutes"]
+    named with $BEACON_STATUTE_DIR. The veriph-ai folder comes first, then, through 1.2,
+    the old beacon one (`legacy_names`)."""
+    from beacon import legacy_names
+
+    return legacy_names.statute_dirs()
 
 
 def default_index() -> StatuteIndex | None:

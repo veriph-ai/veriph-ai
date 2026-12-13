@@ -70,12 +70,18 @@ for i in range(n):
 """
 
 
-def _two_appenders(path: pathlib.Path, n: int, *, unlocked: bool) -> None:
+def _two_appenders(path: pathlib.Path, n: int, *, unlocked: bool) -> int:
+    """Runs two appenders; returns how many unlocked ones stopped on a half-written last line."""
     start = time.time() + 1.0
     procs = [_child(_APPENDER, str(path), str(n), repr(start), "1" if unlocked else "0") for _ in range(2)]
+    torn = 0
     for p in procs:
         _, err = p.communicate(timeout=300)
+        if unlocked and p.returncode != 0 and "AuditLogUnreadable" in err:
+            torn += 1  # without the lock, a writer read another's half-written line: a collision
+            continue
         assert p.returncode == 0, err[-2000:]
+    return torn
 
 
 def test_t2_two_processes_extend_one_chain(tmp_path):
@@ -88,8 +94,8 @@ def test_t2_two_processes_extend_one_chain(tmp_path):
 
 def test_t2_control_without_the_lock_the_chain_breaks(tmp_path):
     log = tmp_path / "audit.jsonl"
-    _two_appenders(log, 500, unlocked=True)
-    broke = AuditLog(log).verify_chain() != [] or len(list(AuditLog(log))) != 1000
+    torn = _two_appenders(log, 500, unlocked=True)
+    broke = torn > 0 or AuditLog(log).verify_chain() != [] or len(list(AuditLog(log))) != 1000
     if not broke:
         pytest.fail("INCONCLUSIVE: with the lock removed the chain still held, so T2's pass shows nothing")
 

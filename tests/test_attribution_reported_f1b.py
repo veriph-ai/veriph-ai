@@ -24,7 +24,7 @@ FOX_LINE = (
     "associate."
 )
 
-ATTESTATION = "stub/stub-v0 [reasoning] beacon-provisioned direct"
+ATTESTATION = "stub/stub-v0 [reasoning] veriph-ai-provisioned direct"
 
 
 def _source(
@@ -78,31 +78,31 @@ def _mention_source(count: int) -> str:
 
 _LABELLED_BASIS = {
     "CREDITED": (
-        "Attribution verifier stub/stub-v0 [reasoning] beacon-provisioned "
+        "Attribution verifier stub/stub-v0 [reasoning] veriph-ai-provisioned "
         'direct answered CREDITED, which the question put to the verifier '
         'defines as "if a window credits this content to this speaker, with '
         'its meaning unchanged".'
     ),
     "ALTERED": (
-        "Attribution verifier stub/stub-v0 [reasoning] beacon-provisioned "
+        "Attribution verifier stub/stub-v0 [reasoning] veriph-ai-provisioned "
         'direct answered ALTERED, which the question put to the verifier '
         'defines as "if a window credits it to this speaker but the claim '
         "changes its meaning, for example a negation added or removed, a "
         'hedge dropped, or a qualification cut".'
     ),
     "OTHER_VOICE": (
-        "Attribution verifier stub/stub-v0 [reasoning] beacon-provisioned "
+        "Attribution verifier stub/stub-v0 [reasoning] veriph-ai-provisioned "
         'direct answered OTHER_VOICE, which the question put to the verifier '
         'defines as "if the content is in a window but in the writer\'s own '
         'voice or credited to someone else".'
     ),
     "ABSENT": (
-        "Attribution verifier stub/stub-v0 [reasoning] beacon-provisioned "
+        "Attribution verifier stub/stub-v0 [reasoning] veriph-ai-provisioned "
         'direct answered ABSENT, which the question put to the verifier '
         'defines as "if no window holds this content".'
     ),
     "CANNOT_TELL": (
-        "Attribution verifier stub/stub-v0 [reasoning] beacon-provisioned "
+        "Attribution verifier stub/stub-v0 [reasoning] veriph-ai-provisioned "
         'direct answered CANNOT_TELL, which the question put to the verifier '
         'defines as "if the windows do not let you decide".'
     ),

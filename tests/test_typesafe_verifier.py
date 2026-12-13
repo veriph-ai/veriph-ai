@@ -213,7 +213,7 @@ def test_adjudicate_does_not_fabricate_reasoning(monkeypatch):
     assert adj.confidence == pytest.approx(0.88)
     assert "emits no natural-language reasoning" in adj.reasoning
     assert "NOT_SUPPORTED=0.8800" in adj.reasoning
-    assert "fixed in advance by Beacon" in adj.reasoning
+    assert "fixed in advance by veriph.ai" in adj.reasoning
     assert v.input_tokens == 312
     assert v.calls == 1
 

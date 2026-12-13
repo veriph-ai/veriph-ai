@@ -1245,10 +1245,10 @@ class AdverseAuthorityOmissionCheck(Check):
             basis=(
                 "An automated reading judged this opinion binding on the forum and "
                 f'contrary to the position "{self._position_text(claim)[:200]}". '
-                "The brief does not cite it. Beacon has not decided whether it is "
+                "The brief does not cite it. veriph.ai has not decided whether it is "
                 "controlling or adverse. Read it. Model Rule 3.3(a)(2) concerns "
                 "directly adverse controlling authority; whether this is such "
-                "authority is for you to decide. Beacon did not check whether it has "
+                "authority is for you to decide. veriph.ai did not check whether it has "
                 "since been overruled, limited or otherwise affected by a later "
                 "decision; confirm its current treatment before relying on it."
                 + truncation

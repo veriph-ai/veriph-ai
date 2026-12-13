@@ -559,4 +559,4 @@ class TestAWordEndingOmittedByAnEmptyBracket:
 
 
 #: Scope 3, W-B2: the basis tail of a BRACKETED row.
-SCOPE3_B_TAIL = 'A bracketed change can alter what the court said, and Beacon does not judge meaning, so the quotation is not verified. This is NOT a finding that the quotation is inaccurate. Compare the bracketed words with the source.'
+SCOPE3_B_TAIL = 'A bracketed change can alter what the court said, and veriph.ai does not judge meaning, so the quotation is not verified. This is NOT a finding that the quotation is inaccurate. Compare the bracketed words with the source.'

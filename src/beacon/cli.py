@@ -19,11 +19,12 @@ import argparse
 import asyncio
 import contextvars
 import functools
+import hashlib
 import os
 import sys
 from pathlib import Path
 
-from beacon import __version__, netpolicy, token_command, user_settings
+from beacon import __version__, legacy_names, netpolicy, token_command, user_settings
 from beacon.declared_sources import read_declared_sources
 from beacon.statutes import load_default as load_statute_index
 from beacon.gate import (
@@ -38,6 +39,7 @@ from beacon.groundtruth.courtlistener import (
     close_shipped_source,
     shipped_source,
 )
+from beacon.groundtruth import courtlistener_quota
 from beacon.groundtruth.local_store import STORE_VALIDATED, StoreInvalid, resolve_store_path
 from beacon.provenance import AuditLog
 from beacon.record_log import RecordLogRefused, check_chain, check_log, choose_log
@@ -75,7 +77,16 @@ async def _probe_courtlistener(token: str | None) -> tuple[bool, str]:
         return False, "not checked: BEACON_NETWORK is off"
     if not token:
         return False, "not set"
-    async with httpx.AsyncClient(timeout=20.0) as client:
+    from beacon.groundtruth.courtlistener import (
+        GroundTruthUnavailable,
+        _LedgerTransport,
+        courtlistener_timeout,
+    )
+
+    # A real request against the same allowance as lookups, so it takes a ledger slot through
+    # the same counted transport. A full window sends nothing, and the line says why.
+    async with httpx.AsyncClient(timeout=courtlistener_timeout(),
+                                 transport=_LedgerTransport()) as client:
         try:
             response = await client.get(
                 "https://www.courtlistener.com/api/rest/v4/opinions/",
@@ -85,6 +96,8 @@ async def _probe_courtlistener(token: str | None) -> tuple[bool, str]:
                     "User-Agent": netpolicy.user_agent(),
                 },
             )
+        except GroundTruthUnavailable as exc:
+            return False, f"not checked: {exc}"
         except httpx.HTTPError as exc:
             detail = str(exc) or type(exc).__name__
             return False, f"could not reach CourtListener: {detail}"
@@ -95,20 +108,38 @@ async def _probe_courtlistener(token: str | None) -> tuple[bool, str]:
     return False, f"unexpected HTTP {response.status_code}"
 
 
+def ledger_sentence() -> str:
+    """doctor's CourtListener ledger line. Reading the ledger takes no slot and creates no file;
+    the token probe before it is a real request and takes one, so the counts include it."""
+    s = courtlistener_quota.status()
+    lim = s["limits"]
+    where = "from BEACON_CL_LEDGER" if s["source"] == "environment" else "the default"
+    tier = (f"{s['tier']} (from BEACON_CL_TIER)" if s["tier_source"] == "environment"
+            else f"{s['tier']} (the default; BEACON_CL_TIER=free lowers it)")
+    fallback = "; fallen back to free after three short waits from CourtListener in an hour" if s["fallback"] else ""
+    return (f"CourtListener ledger: {s['path']} ({where}); limit {tier}{fallback}: "
+            f"{lim['daily']} a day, {lim['hourly']} an hour, one every {lim['spacing']:g} s; "
+            f"requests: {s['day']} in the last 24 hours, {s['hour']} in the last hour")
+
+
 async def doctor() -> int:
+    from beacon.groundtruth.courtlistener import read_timeout_setting, timeout_sentence
     from beacon.verifier.choose import default_verifier, model_statement
 
-    # Read the setting first, then choose the verifier. An invalid value
-    # of either, or an address the local rule refuses, stops the run before any
+    # Read the settings first, then choose the verifier. An invalid value
+    # of any, or an address the local rule refuses, stops the run before any
     # probe is made, with the CLI's usage-error code.
     try:
         netpolicy.network_enabled()
+        read_timeout_setting()
+        courtlistener_quota.tier_setting()
+        courtlistener_quota.ledger_setting()
         verifier = default_verifier()
     except ValueError as e:
         print(f"refusing to run: {e}", file=sys.stderr)
         return 2
 
-    print("Beacon — credential check\n")
+    print("veriph.ai — credential check\n")
 
     # W-TOKEN K3/K4: one resolver each for the token and lookups; the environment
     # wins, and each line names its source, never the value.
@@ -128,10 +159,14 @@ async def doctor() -> int:
     else:
         _line(WARN, f"{TOKEN_ENV}: {user_settings.token_sentence(found)}")
     print(f"[{OK if user_settings.resolve_lookups()[0] else WARN}] {user_settings.lookups_sentence()}")
+    _line(OK, timeout_sentence())
+    _line(OK, ledger_sentence())
     _line(OK if netpolicy.network_enabled() else WARN, user_settings.model_sending_sentence())
     # K7a: both audit-log paths, each with its source. Nothing is created to print them.
     for label, path, source in _audit_paths():
         _line(OK, f"audit log ({label}): {path} ({source})")
+    for sentence in legacy_names.fallbacks():
+        _line(WARN, sentence)
 
     # Existence is probed through the source `check` uses (`shipped_source`): the
     # local store when one is set, otherwise the CourtListener API. A bare API
@@ -226,7 +261,7 @@ async def doctor() -> int:
         # network off it is not, so only the network-off statement is printed;
         # and with a key set but no opt-in, the statement says what is missing.
         print(
-            f"\n{VERIFIER_ENV} is Beacon's own Anthropic key, deliberately separate\n"
+            f"\n{VERIFIER_ENV} is veriph.ai's own Anthropic key, deliberately separate\n"
             f"from any key the calling application uses — the verifier must not run on\n"
             f"the caller's inference path.\n"
             f"  export {VERIFIER_ENV}='sk-ant-...'\n"
@@ -243,7 +278,7 @@ def _audit_paths() -> list[tuple[str, str, str]]:
         p = os.path.abspath(env)
         return [("veriph-ai check, run here", p, "from BEACON_AUDIT_LOG"),
                 ("MCP server", p, "from BEACON_AUDIT_LOG")]
-    return [("veriph-ai check, run here", os.path.abspath("./beacon-audit.jsonl"), "the default"),
+    return [("veriph-ai check, run here", os.path.abspath(legacy_names.audit_log()), "the default"),
             ("MCP server", str(user_settings.mcp_audit_default()), "the default")]
 
 
@@ -339,6 +374,8 @@ async def check(
     intake_out: Path | None = None,
     source_roots: list[Path] | None = None,
     record_adverse_search: bool = False,
+    annotate_src: Path | None = None,
+    write_back: dict | None = None,
 ) -> int:
     if not path.exists():
         print(f"no such file: {path}", file=sys.stderr)
@@ -416,7 +453,7 @@ async def check(
             print(f"RECORD NOT WRITTEN: the folder of the audit log {str(log)!r} cannot be used", file=sys.stderr)
             return EXIT_RECORD_NOT_WRITTEN
     else:
-        audit = AuditLog(os.environ.get("BEACON_AUDIT_LOG", "./beacon-audit.jsonl"))
+        audit = AuditLog(os.environ.get("BEACON_AUDIT_LOG", legacy_names.audit_log()))
     gate = SubmissionGate(
         registry=default_registry(),
         ground_truth=ground_truth,
@@ -585,6 +622,8 @@ async def check(
 
         intake_record["check"] = {"citations_extracted": verdict.citations_extracted,
                                   "audit_event_id": verdict.audit_event_id}
+        if annotate_src is not None and write_back is not None:
+            intake_record["annotated"] = _write_back(annotate_src, intake_out, verdict, write_back)
         I.write_record(intake_out, intake_record)
     if record is not None:
         try:
@@ -614,7 +653,7 @@ async def check(
 
 
 def _write_record(record: Path, verdict, audit, ground_truth, ids: dict[str, str], intake_record) -> None:
-    """Render the Format v1 record for this run with the existing exporter, unchanged in
+    """Render the Verification Record v2 for this run with the existing exporter, unchanged in
     what it says. Filing, caption and forum are as supplied, never invented."""
     from beacon.verification_record import (
         SnapshotId, _chain_lines, derived_coverage_edition, render_verification_record,
@@ -741,7 +780,7 @@ def not_checked_this_release_line(verdict) -> str | None:
     if not names:
         return None
     return (
-        f"NOT CHECKED in this release: {', '.join(names)} — Beacon does not "
+        f"NOT CHECKED in this release: {', '.join(names)} — veriph.ai does not "
         "judge how a brief states a cited case's holding."
     )
 
@@ -754,6 +793,7 @@ async def intake(
     record: Path | None = None,
     record_ids: dict[str, str] | None = None,
     record_adverse_search: bool = False,
+    write_back: dict | None = None,
 ) -> int:
     """Convert a filed PDF with the pinned converter, or read a Word .docx, record both hashes, then check the text.
 
@@ -784,8 +824,89 @@ async def intake(
     print(f"        intake record: {out / I.RECORD_NAME}\n")
     if text_path is None:
         return record_["exit_code"]
+    annotate_src = None
+    if write_back is not None:
+        if record_["original"].get("detected_type") == "docx":
+            annotate_src = path
+        else:
+            print("ANNOTATED COPY NOT WRITTEN: --annotate writes Word files only\n")
+            record_["annotated"] = {"written": False, "reason": "--annotate writes Word files only"}
+            I.write_record(out, record_)
     return await check(text_path, jurisdiction, court, record=record, record_ids=record_ids,
-                       intake_record=record_, intake_out=out, record_adverse_search=record_adverse_search)
+                       intake_record=record_, intake_out=out, record_adverse_search=record_adverse_search,
+                       annotate_src=annotate_src, write_back=write_back)
+
+
+def _write_back(src: Path, out: Path, verdict, opts: dict) -> dict:
+    """Write OUT/<name>.annotated.docx and say what it holds. A refusal is printed and recorded;
+    it never changes the check's exit code."""
+    from beacon import annotate as AN
+    from beacon import docx_annotate as DA
+    from beacon import docx_text
+
+    dest = out / f"{src.stem}.annotated.docx"
+    report = out / f"{src.stem}.veriph-report.docx"
+    block: dict = {
+        "version": DA.VERSION,
+        "comment_on": sorted(w for w, s in AN.FLAG_WORDS.items() if s in opts["comment_on"]),
+        "color": opts["color"],
+    }
+    try:
+        doc = docx_text.read_docx(src)
+        plan = AN.plan(verdict, doc.text, first_paragraph=(doc.map[0]["start"], doc.map[0]["end"]),
+                       comment_on=opts["comment_on"], colour=opts["color"],
+                       label_lines=docx_text.label_lines(doc.counts), report_name=report.name,
+                       doc_map=doc.map)
+        plan.summary.required = True
+        from datetime import UTC
+
+        date = verdict.completed_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        result = DA.write_annotated(src, dest, text_sha256=verdict.claim_anchors.text_sha256,
+                                    items=[*plan.items, plan.summary], date=date)
+        written = result.comments_written - 1  # the summary is not an item
+        # Check 8: every identified item is written, left out by the flag, or not placed.
+        if written + plan.left_out + len(result.not_anchored) != len(plan.statuses):
+            dest.unlink()
+            raise DA.Refused("check 8 failed: the counts of items written, left out and not placed "
+                             "do not add up to the items identified")
+        # The report the comments point to. It is kept only if intake's reader reads it back;
+        # otherwise the copy is removed too, so no comment names a report that is not there.
+        from beacon import docx_report
+
+        data = docx_report.build(verdict, plan, src_name=src.name, copy_name=dest.name,
+                                 not_anchored=list(result.not_anchored))
+        tmp = report.with_name(report.name + ".tmp")
+        tmp.write_bytes(data)
+        try:
+            docx_text.read_docx(tmp)
+        except (docx_text.Refused, docx_text.NotWord) as e:
+            tmp.unlink()
+            dest.unlink()
+            raise DA.Refused(f"the report did not read back: {e.reason}") from None
+        tmp.replace(report)
+    except (DA.Refused, AN.AnnotateError, docx_text.Refused, docx_text.NotWord) as e:
+        print(f"ANNOTATED COPY NOT WRITTEN: {e.reason}\n")
+        return {**block, "written": False, "reason": e.reason}
+    by_status = {s: plan.statuses.count(s) for s in AN.STATUS_ORDER if s in plan.statuses}
+    print(f"annotated copy: {dest}")
+    print(f"report: {report}")
+    print(f"        {written} comments on {len(plan.statuses)} items identified; "
+          f"{plan.left_out} left out by --comment-on; {len(result.not_anchored)} not placed")
+    if result.uncoloured:
+        print(f"        {len(result.uncoloured)} not colored (the text has a highlight or shading of its own)")
+    print("        file the original, not this copy\n")
+    return {
+        **block, "written": True, "name": dest.name, "sha256": result.sha256,
+        "items_identified": len(plan.statuses), "by_status": by_status, "comments_written": written,
+        "left_out": plan.left_out, "not_placed": [list(x) for x in result.not_anchored],
+        "uncolored": result.uncoloured, "unanchored": plan.unanchored,
+        "report": report.name, "report_sha256": hashlib.sha256(report.read_bytes()).hexdigest(),
+        "items": [{"number": e.number, "label": e.label, "kind": e.kind, "status": e.status,
+                   "place": e.place, "start": e.start, "end": e.end,
+                   "comment": ("not placed" if e.label in {x for x, _ in result.not_anchored}
+                               else "written" if e.commented else "left out")}
+                  for e in plan.entries],
+    }
 
 
 def _verifier():
@@ -798,7 +919,7 @@ def _verifier():
 
 
 def _record_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--record", type=Path, help="write the portable verification record (Format v1) to this new file; the run's audit log goes beside it, in a new file named with .audit.jsonl, not in ./beacon-audit.jsonl. If BEACON_AUDIT_LOG is set, that log is used instead and must be empty or new")
+    p.add_argument("--record", type=Path, help="write the portable verification record (Verification Record v2) to this new file; the run's audit log goes beside it, in a new file named with .audit.jsonl, not in ./veriph-ai-audit.jsonl. If BEACON_AUDIT_LOG is set, that log is used instead and must be empty or new")
     p.add_argument("--record-adverse-search", action="store_true", help="allow --record when an adverse search may run; the record then holds the search's queries and verdicts")
     p.add_argument("--filing", help="with --record: the filing, as it is titled (required)")
     p.add_argument("--caption", help="with --record: the case caption and number (required)")
@@ -899,6 +1020,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     intake_parser.add_argument("--jurisdiction", help="as for check")
     intake_parser.add_argument("--court", help="as for check")
+    intake_parser.add_argument(
+        "--annotate", action="store_true",
+        help="for a Word file: also write OUT/<name>.annotated.docx, a review copy with a comment on each "
+             "citation and quotation; the original is never changed",
+    )
+    intake_parser.add_argument(
+        "--comment-on", metavar="STATUSES",
+        help="with --annotate: comment only on items with these statuses, separated by commas: flagged, "
+             "mismatch, for-review, unverified, not-checked, verified, or all (the default)",
+    )
+    intake_parser.add_argument(
+        "--no-color", action="store_true", help="with --annotate: write the comments without highlights",
+    )
     _record_args(intake_parser)
 
     store_parser = sub.add_parser("store", help="manage the local store's snapshot sidecar")
@@ -926,7 +1060,19 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"--record needs {', '.join(missing)}")
         ids = {"filing": args.filing, "caption": args.caption, "forum": args.forum}
     if args.command == "intake":
-        return asyncio.run(intake(args.file, args.out, args.jurisdiction, args.court, args.record, ids, args.record_adverse_search))
+        write_back = None
+        if args.annotate:
+            from beacon.annotate import parse_comment_on
+
+            try:
+                write_back = {"comment_on": parse_comment_on(args.comment_on), "color": not args.no_color}
+            except ValueError as e:
+                parser.error(str(e))
+        elif args.comment_on is not None or args.no_color:
+            # Never silently ignored: a flag that would do nothing is a usage error.
+            parser.error("--comment-on and --no-color need --annotate")
+        return asyncio.run(intake(args.file, args.out, args.jurisdiction, args.court, args.record, ids,
+                                  args.record_adverse_search, write_back=write_back))
     return asyncio.run(
         check(
             args.file,

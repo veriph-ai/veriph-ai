@@ -24,6 +24,7 @@ by abstention; recall is synthetic only. Every poppler call runs through pdf_san
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import time
@@ -89,8 +90,7 @@ def words_by_page(staged, td):
 
 def offpage_lines(staged, td):
     S.run(S.tool("pdftohtml"), ["-xml", "-i", "-zoom", "1", "-q", staged, "h"], td)
-    with open(os.path.join(td, "h.xml"), "rb") as fh:
-        root = S.parse_xml(fh.read())
+    root = S.parse_xml(S.read_output(td, "h.xml"))
     out, dims = {}, {}
     for pg in root.iter("page"):
         n, W, Hh = int(pg.get("number")), float(pg.get("width")), float(pg.get("height"))
@@ -129,7 +129,7 @@ def check(pdf: str) -> dict:
             for k, name in enumerate(imgs):
                 pi = c0 + k
                 pg = pages[pi]
-                img = S.open_gray(os.path.join(rd, name))
+                img = S.open_gray(io.BytesIO(S.read_output(td, os.path.join("r", name))))
                 RW, RH = img.width * 72.0 / DPI, img.height * 72.0 / DPI
                 if near(RW, pg["W"], FRAME_TOL) and near(RH, pg["H"], FRAME_TOL):
                     pass

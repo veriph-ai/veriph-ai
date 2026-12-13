@@ -8,7 +8,7 @@
 
 The three files come from CourtListener's bulk-data page; use files from the same
 export date. ``--out`` defaults to the per-user location the checks look in
-(``$XDG_DATA_HOME/beacon/courtlistener/beacon.sqlite``). A store anywhere else is
+(``$XDG_DATA_HOME/veriph-ai/courtlistener/beacon.sqlite``). A store anywhere else is
 named to the checks with ``$BEACON_LOCAL_STORE``.
 
 What a full build costs, so nobody starts one blind: the opinions file is tens of

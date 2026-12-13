@@ -16,8 +16,8 @@ import os
 from pathlib import Path
 
 DATA_ROOT_ENV = "BEACON_DATA_ROOT"
-_UNSET = f"${DATA_ROOT_ENV} is not set; set it to the folder that holds Beacon's local data"
-_EMPTY = f"${DATA_ROOT_ENV} is set but empty; set it to the folder that holds Beacon's local data"
+_UNSET = f"${DATA_ROOT_ENV} is not set; set it to the folder that holds veriph.ai's local data"
+_EMPTY = f"${DATA_ROOT_ENV} is set but empty; set it to the folder that holds veriph.ai's local data"
 
 
 def data_root() -> Path:

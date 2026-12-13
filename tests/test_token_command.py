@@ -429,12 +429,25 @@ def test_k7_the_audit_variable_still_wins_for_the_mcp_server(home, monkeypatch, 
     assert m._audit_log_path() == str(tmp_path / "mine.jsonl")
 
 
+def test_doctor_names_an_old_audit_log_it_still_reads(home, monkeypatch, tmp_path, capsys):
+    """Product name part E: through 1.2 an existing beacon-audit.jsonl is still the default,
+    and doctor says so once."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "beacon-audit.jsonl").write_text("", encoding="utf-8")
+    asyncio.run(cli.doctor())
+    out = capsys.readouterr().out
+    assert "beacon-audit.jsonl (the default)" in out
+    notes = [ln for ln in out.splitlines() if "reading the old name" in ln]
+    assert len(notes) == 1 and notes[0].startswith(f"[{cli.WARN}] audit log: reading the old name"), notes
+    assert not (tmp_path / "veriph-ai-audit.jsonl").exists()
+
+
 def test_k7a_doctor_prints_both_audit_paths_with_sources(home, monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     asyncio.run(cli.doctor())
     out = capsys.readouterr().out
-    assert f"audit log (veriph-ai check, run here): {tmp_path / 'beacon-audit.jsonl'} (the default)" in out \
-        or f"audit log (veriph-ai check, run here): {os.path.abspath('beacon-audit.jsonl')} (the default)" in out
+    assert f"audit log (veriph-ai check, run here): {tmp_path / 'veriph-ai-audit.jsonl'} (the default)" in out \
+        or f"audit log (veriph-ai check, run here): {os.path.abspath('veriph-ai-audit.jsonl')} (the default)" in out
     # The data folder is LOCALAPPDATA on Windows, XDG_DATA_HOME elsewhere (K7b).
     data = home / ("lad" if os.name == "nt" else "data")
     assert f"audit log (MCP server): {data / 'veriph-ai' / 'audit.jsonl'} (the default)" in out

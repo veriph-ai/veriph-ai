@@ -17,7 +17,7 @@ import contextlib
 import io
 import re
 
-from beacon.schema import Authority, Claim
+from beacon.schema import Authority, CitationAnchor, Claim, ClaimAnchor
 from beacon.textutil import MAX_QUOTE_CHARS, MIN_QUOTE_CHARS, quoted_spans
 
 #: Reporter abbreviations, curated rather than pattern-guessed. Precision matters
@@ -549,6 +549,40 @@ def _eyecite_law_citations(text: str) -> list[tuple[int, str]]:
     return out
 
 
+def _law_citation_text(match: re.Match[str]) -> str:
+    """A statutory citation as `extract_law_citations` reports it."""
+    citation = " ".join(match.group(0).split()).translate(_LAW_DASHES)
+    # A trailing sentence period is punctuation, not part of the citation —
+    # but "Fed. R. Civ. P." ends in one legitimately, so only trim when the
+    # citation ends in a digit-or-paren followed by a period.
+    return re.sub(r"(?<=[\d)])\.$", "", citation)
+
+
+def law_citation_places(text: str) -> tuple[list[CitationAnchor], list[str]]:
+    """Every place a statutory citation is written, and the citations found with no end.
+
+    `extract_law_citations_guarded` reports each citation once, at its first place. Word
+    write-back marks every place, so this lists each match of the same pattern, with the
+    citation text the same function gives. A citation eyecite alone found has a start but
+    no end here: it is returned in the second list, by its text, and is not placed.
+    """
+    places: list[CitationAnchor] = []
+    taken: list[tuple[int, int]] = []
+    for match in LAW_CITATION_FULL_RE.finditer(text):
+        citation = _law_citation_text(match)
+        # The trimmed period is not part of the place either.
+        end = match.start() + len(match.group(0).rstrip())
+        if text[match.start():end].endswith(".") and not citation.endswith("."):
+            end -= 1
+        places.append(CitationAnchor(citation=citation, start=match.start(), end=end))
+        taken.append(match.span())
+    unplaced = [
+        citation for start, citation in _eyecite_law_citations(text)
+        if not any(a <= start < b for a, b in taken)
+    ]
+    return places, list(dict.fromkeys(unplaced))
+
+
 def extract_law_citations_guarded(text: str) -> list[tuple[Authority, str | None]]:
     """`extract_law_citations`, each paired with the R3 line-number reason or None.
 
@@ -559,11 +593,7 @@ def extract_law_citations_guarded(text: str) -> list[tuple[Authority, str | None
     seen: set[str] = set()
     taken: list[tuple[int, int]] = []
     for match in LAW_CITATION_FULL_RE.finditer(text):
-        citation = " ".join(match.group(0).split()).translate(_LAW_DASHES)
-        # A trailing sentence period is punctuation, not part of the citation —
-        # but "Fed. R. Civ. P." ends in one legitimately, so only trim when the
-        # citation ends in a digit-or-paren followed by a period.
-        citation = re.sub(r"(?<=[\d)])\.$", "", citation)
+        citation = _law_citation_text(match)
         reason = None
         if _LAW_CODE.match(citation):
             pre = text[: match.start()]
@@ -1004,6 +1034,60 @@ class _EyeciteMatch:
         return self._start
 
 
+_REPORTER_FIRST_RE = re.compile(rf"(?:{_REPORTER_ALT})(?=[\s,]|$)")
+
+
+def _with_leading_number(text: str, pos: int, name: str) -> str:
+    """Put back a case name's leading number: `279 Club, Inc. v. Doe`.
+
+    Both name sources start the plaintiff after a leading number, so the brief's
+    "279 Club, Inc." was compared as "Club, Inc.". The number at `text[:pos]` is
+    taken when all of these hold, and the name is returned unchanged otherwise:
+      * the name begins with an uppercase letter;
+      * one space, and only a space, separates the number from the name;
+      * the number is a whole token of one to three digits, so a four-digit year
+        before a case name ("In 1955 Smith v. Jones") is never taken;
+      * the token before the number does not end in a digit or a period, so a pin
+        cite or a sentence end ("at 12. 412 Harbor") does not lend its number.
+      * the name does not begin with a reporter ("Anderson 407 U.S. v. Liberty
+        Lobby"): a number before a reporter is a citation volume.
+    Stated limit: a pin cite with no punctuation before a name ("at 495 Harbor
+    v. Board") still lends its number.
+    """
+    if not name or not name[0].isupper() or pos < 2 or text[pos - 1] != " ":
+        return name
+    if _REPORTER_FIRST_RE.match(name):
+        return name
+    end = pos - 1
+    start = end
+    while start > 0 and "0" <= text[start - 1] <= "9":
+        start -= 1
+    digits = text[start:end]
+    if not 1 <= len(digits) <= 3:
+        return name
+    if start > 0 and not text[start - 1].isspace():
+        return name
+    before = text[:start].rstrip()
+    if before and (("0" <= before[-1] <= "9") or before[-1] == "."):
+        return name
+    return f"{digits} {name}"
+
+
+def _plaintiff_start(text: str, plaintiff: str, span_start: int, cite_start: int) -> int | None:
+    """Where the (repaired) plaintiff begins in the text: the last occurrence that
+    starts at or before eyecite's span. None when the printed text does not hold it."""
+    words = plaintiff.split()
+    if not words:
+        return None
+    pattern = re.compile(r"\s+".join(re.escape(w) for w in words))
+    lo = max(0, span_start - 300)
+    found = None
+    for m in pattern.finditer(text, lo, cite_start):
+        if m.start() <= span_start:
+            found = m.start()
+    return found
+
+
 def _eyecite_matches(text: str) -> list[_EyeciteMatch]:
     """Full case citations from eyecite (Free Law Project), with structured parties.
 
@@ -1086,6 +1170,11 @@ def _eyecite_matches(text: str) -> list[_EyeciteMatch]:
             plaintiff, defendant = _extend_truncated_parties(
                 text, full_span[0], cite_span[0], plaintiff, defendant
             )
+            # A leading number ("279 Club, Inc.") is outside eyecite's span and is
+            # dropped by the walk-backs above; put it back by the stated rule.
+            at = _plaintiff_start(text, plaintiff, full_span[0], cite_span[0])
+            if at is not None:
+                plaintiff = _with_leading_number(text, at, plaintiff)
         # Both parties or no name. One party alone is not a case name, and
         # composing "X v. " from a half-resolved pair would reintroduce exactly
         # the truncation class this change exists to remove.
@@ -1343,7 +1432,10 @@ def _extract_citations_spanned(text: str) -> tuple[list[Authority], list[tuple[i
             if len(gap) < 25 or (
                 len(gap) <= 80 and _ONLY_APPARATUS_RE.match(gap)
             ):
-                case_name = f"{last.group(1)} v. {last.group(2)}"
+                plaintiff = _with_leading_number(
+                    text, max(0, match.start() - 200) + last.start(1), last.group(1)
+                )
+                case_name = f"{plaintiff} v. {last.group(2)}"
 
         year = None
         if year_match := YEAR_RE.search(following):
@@ -1368,13 +1460,232 @@ def _extract_citations_spanned(text: str) -> tuple[list[Authority], list[tuple[i
     return authorities, spans
 
 
-def extract_claims(text: str, *, min_length: int = 40) -> list[Claim]:
+def bind_quotations(
+    sentence: str,
+    quotes: list[tuple[int, int]],
+    citations: list[tuple[int, int | None]],
+) -> list[int | None]:
+    """For each quotation's (start, end) in `sentence`, the index of the citation it is
+    bound to in `citations` (each citation's (start, end), end possibly None), or None
+    when the sentence has no citation.
+
+    The rule, in order:
+      1. Inside a parenthetical opened after a citation, as in
+         "Smith, 1 F.3d 2, 5 (2d Cir. 1999) ("quoted")": that citation.
+      2. Otherwise the first citation that starts after the quotation ends. A brief puts
+         the citation after what it quotes: "“…” Ashcroft v. Iqbal, 556 U.S. 662, 678."
+      3. Otherwise, with no citation after it, the nearest citation before it:
+         "In Smith, 1 F.3d 2, the court said “…”."
+
+    Rule 2 does not cross a sentence the quotation ends. US style puts the period inside the
+    marks, and the splitter does not break after `."`, so in "In Smith, 1 F.3d 2, the court
+    held that “… exception.” See also Roe v. Doe, 3 F.3d 4." both sentences are one. When
+    the quotation ends with . ! or ? inside its marks, a new sentence starts after it, and a
+    citation stands before it, the quotation binds forward only when the new sentence reads
+    as a bare citation sentence ("Roe v. Doe, 3 F.3d 4, 6." or "Roe, 3 F.3d at 6."); see
+    `_is_a_citation_sentence`. Otherwise it binds to the earlier citation. The rule leans
+    back when unsure: binding back wrongly reads "not verified"; binding forward wrongly can
+    confirm a quotation in a case the brief did not attribute it to.
+
+    ⚠️ Limits. A citation repeated in one sentence is extracted once, at its first place,
+    so a quotation before its second place binds by the first. A sentence that breaks this
+    convention (a quotation followed by a citation it is not from) binds wrong; the quote
+    check then reads "not verified", which accuses nothing in this release.
+    """
+    out: list[int | None] = []
+    for q_start, q_end in quotes:
+        before = [i for i, (c_start, _) in enumerate(citations) if c_start < q_start]
+        prev = max(before, key=lambda i: citations[i][0]) if before else None
+        if prev is not None:
+            c_start, c_end = citations[prev]
+            between = sentence[(c_end if c_end is not None else c_start) : q_start]
+            if between.rfind("(") > between.rfind(")"):
+                out.append(prev)
+                continue
+        after = [i for i, (c_start, _) in enumerate(citations) if c_start >= q_end]
+        nxt = min(after, key=lambda i: citations[i][0]) if after else None
+        if (
+            nxt is not None
+            and prev is not None
+            and _ends_a_sentence(sentence, q_end)
+            and not _is_a_citation_sentence(sentence, q_end, citations[nxt])
+        ):
+            nxt = None
+        out.append(nxt if nxt is not None else prev)
+    return out
+
+
+#: A citation signal opening the sentence after a quotation: that sentence adds authority, it
+#: does not name the quotation's source.
+_SIGNAL_LEAD_RE = re.compile(r"\s*(?:(?:See|Accord|Contra|But|Compare|Also)\b|Cf\.|E\.g\.)")
+
+#: "In Roe v. Doe, …, the court agreed." opens prose; "In re Doe" is a case name.
+_IN_PROSE_LEAD_RE = re.compile(r"\s*In\s+(?!re\b)")
+
+#: A capitalized sentence adverb opening prose: "Thus Roe v. Doe, …".
+_ADVERB_LEAD_RE = re.compile(
+    r"\s*(?:Thus|Indeed|Likewise|Similarly|Accordingly|Moreover|Further|Furthermore|Here|There"
+    r"|Again|Still|Yet|So|Hence|Therefore|Consequently|Notably|Finally|Then|Later|Instead|Rather"
+    r"|Nonetheless|Nevertheless|However|Because|Since|When|Where|While|After|Before|Under)\b"
+)
+
+#: Lowercase words a case name can hold ("Doe ex rel. Roe", "In re Marriage of Doe", "Doe v.
+#: Roe et al.", "de la Cruz", "Doe et ux."). "in" and "the" are left out: they open prose
+#: ("This Court in Roe", "Likewise the Ninth Circuit").
+_NAME_PARTICLES = frozenset({
+    "v", "vs", "of", "and", "for", "de", "del", "della", "la", "le", "van", "von", "der",
+    "den", "du", "da", "di", "y", "e", "ex", "rel", "re", "parte", "et", "al", "ux",
+})
+
+#: Name phrases with lowercase words, cleared before the word test: "d/b/a", "a/k/a",
+#: "f/k/a", "on behalf of", and an in-rem amount ("$10,000 in U.S. Currency").
+_NAME_PHRASE_RE = re.compile(r"\b[adf]/[bk]/a\b|\bon behalf of\b|\$[\d,.]+\s+in\b")
+
+#: A first word then a comma ("However, "), unless the comma begins a name suffix
+#: ("Smith, Inc. v. Doe", "Doe, Jr. v. Roe").
+_WORD_COMMA_LEAD_RE = re.compile(
+    r"\s*[A-Z][\w'’-]*,\s+(?!(?:Inc|Ltd|LLC|LLP|PLLC|L\.L\.C|Co|Corp|N\.A|L\.P|P\.C|P\.A|S\.A"
+    r"|Jr|Sr|II|III|IV)\b)\S"
+)
+
+#: Lowercase words a citation's own tail can hold. A pinpoint ("at 6", "n.3", "passim") may
+#: stand alone. Subsequent history needs a head word ("aff'd", "cert.", "amended"); its
+#: connector words ("as", "in", "on other grounds", "denied") count only beside a head word,
+#: so ", as amended" and "cert. denied" read as history while ", as in Brown." and
+#: ", denied." read as prose. Any other word after the citation and outside its
+#: parentheticals is prose ("…, agreed.").
+_TAIL_PINPOINT_WORDS = frozenset({"at", "n", "nn", "passim"})
+_TAIL_HISTORY_HEADS = frozenset({
+    "aff'd", "aff’d", "rev'd", "rev’d", "cert", "reh'g", "reh’g", "amended", "vacated",
+    "modified", "dismissed", "remanded", "superseded", "abrogated", "overruled", "withdrawn",
+})
+_TAIL_HISTORY_CONNECTORS = frozenset({
+    "as", "in", "on", "by", "for", "of", "and", "part", "other", "grounds", "appeal", "petition",
+    "denied",
+})
+
+#: A citation signal opening a later part of a string citation, after ";".
+_STRING_SIGNAL_RE = re.compile(
+    r"\A\s*(?:(?:see|accord|contra|but|compare|also|generally|cf\.|e\.g\.)[\s,]*)+", re.IGNORECASE
+)
+
+
+def _prose_word(words: list[str], allowed: frozenset[str]) -> bool:
+    """True when a word starts lowercase, is not in `allowed`, and is not a mixed-case name
+    ("eBay")."""
+    return any(
+        w[0].islower() and w.lower() not in allowed and not any(ch.isupper() for ch in w[1:])
+        for w in words
+    )
+
+
+def _strip_parentheticals(text: str) -> str:
+    """`text` with each balanced (…) removed, innermost first."""
+    prev = None
+    while prev != text:
+        prev, text = text, re.sub(r"\([^()]*\)", " ", text)
+    return text
+
+
+def _is_a_citation_sentence(sentence: str, q_end: int, citation: tuple[int, int | None]) -> bool:
+    """True when the sentence after the quotation ending at `q_end` reads as a bare citation
+    sentence for `citation`: no signal, no opening word and comma, no "In" other than "In re",
+    no sentence adverb, no prose word before the citation, and no prose word after it.
+    Unsure reads False. A word glued to a digit ("3d" in "F.3d") is part of a reporter, not
+    a word."""
+    c_start, c_end = citation
+    lead = sentence[q_end:c_start]
+    if (
+        _SIGNAL_LEAD_RE.match(lead)
+        or _WORD_COMMA_LEAD_RE.match(lead)
+        or _IN_PROSE_LEAD_RE.match(lead)
+        or _ADVERB_LEAD_RE.match(lead)
+    ):
+        return False
+    if _prose_word(re.findall(r"(?<!\w)[A-Za-z][\w'’-]*", _NAME_PHRASE_RE.sub(" ", lead)), _NAME_PARTICLES):
+        return False
+    tail = _strip_parentheticals(sentence[c_end if c_end is not None else c_start :])
+    # A string citation: each part after ";" must itself read as a citation, once a
+    # leading signal ("see also") is removed; a part with prose reads False.
+    first, *rest = tail.split(";")
+    words = lambda t: re.findall(r"(?<!\w)[A-Za-z][\w'’-]*", _NAME_PHRASE_RE.sub(" ", t))  # noqa: E731
+    return _tail_reads_as_citation(words(first), frozenset()) and all(
+        _tail_reads_as_citation(words(_STRING_SIGNAL_RE.sub("", part, count=1)), _NAME_PARTICLES)
+        for part in rest
+    )
+
+
+def _tail_reads_as_citation(words: list[str], name_words: frozenset[str]) -> bool:
+    """True when `words`, from one part of a citation tail, hold no prose: each lowercase word
+    is a name word, a pinpoint, a history head word, or a history connector, and a connector
+    that is not a name word appears only beside a head word."""
+    allowed = name_words | _TAIL_PINPOINT_WORDS | _TAIL_HISTORY_HEADS | _TAIL_HISTORY_CONNECTORS
+    if _prose_word(words, allowed):
+        return False
+    lower = {w.lower() for w in words if w[0].islower()}
+    return not (lower & (_TAIL_HISTORY_CONNECTORS - name_words)) or bool(lower & _TAIL_HISTORY_HEADS)
+
+
+def _ends_a_sentence(sentence: str, q_end: int) -> bool:
+    """True when the quotation ending at `q_end` closes with . ! or ? inside its marks and
+    a new sentence starts after it."""
+    inner = sentence[:q_end].rstrip("\"'”’")
+    return inner[-1:] in (".", "!", "?") and bool(re.match(r"\s+[A-Z(\"“]", sentence[q_end:]))
+
+
+def _reporter_key(reporter: str) -> str:
+    """A reporter compared without spaces, periods or case: "U. S." is "U.S."."""
+    return re.sub(r"[\s.]", "", reporter).lower()
+
+
+def short_form_places(
+    sentence: str, spans: list[tuple[int, int | None]]
+) -> list[tuple[int, int, str, str, str, int]]:
+    """Each volume-reporter short form in `sentence` ("477 U.S. at 248") that is not
+    inside one of its full citations' `spans`: (start, end, text, volume, reporter key,
+    pin page)."""
+    out = []
+    for m in SHORT_FORM_RE.finditer(sentence):
+        if any(s <= m.start() < (e if e is not None else s + 1) for s, e in spans):
+            continue
+        out.append((m.start(), m.end(), m.group(0), m.group(1), _reporter_key(m.group(2)), int(m.group(3))))
+    return out
+
+
+def resolve_short_form(volume: str, reporter_key: str, pin: int, earlier: list[Authority]) -> Authority | None:
+    """The full citation a short form refers to, from `earlier` (the document's full
+    citations before it, in order): the same volume and reporter, with its first page at
+    or before the pin. Of several, the one whose first page is nearest the pin; of equal
+    pages, the latest. None when no full citation fits.
+
+    ⚠️ Limits. Only volume-reporter short forms: `Id.`, `supra` and a Westlaw short form
+    are not resolved. A short form whose case is first cited after it refers to nothing.
+    """
+    best: Authority | None = None
+    best_page = -1
+    for a in earlier:
+        m = re.fullmatch(r"(\d{1,4})\s+(.+?)\s+(\d{1,6})", a.citation.strip())
+        if not m or m.group(1) != volume or _reporter_key(m.group(2)) != reporter_key:
+            continue
+        page = int(m.group(3))
+        if page <= pin and page >= best_page:
+            best, best_page = a, page
+    return best
+
+
+def extract_claims(
+    text: str, *, min_length: int = 40, anchors: dict[str, ClaimAnchor] | None = None
+) -> list[Claim]:
     """Segment text into claims, attaching the citations each one relies on.
 
     A "claim" here is a sentence that cites authority — the unit a verification
     check can actually adjudicate. Sentences with no citation are carried only
     when they are substantive enough to be a legal position worth testing for
     omitted adverse authority.
+
+    `anchors`, when given, is filled with each returned claim's sentence, citation and
+    quotation positions in `text`, keyed by claim id (Word write-back reads them). The
+    positions come from this call, so they cannot drift from the claims.
     """
     claims: list[Claim] = []
 
@@ -1401,14 +1712,17 @@ def extract_claims(text: str, *, min_length: int = 40) -> list[Claim]:
     # `beacon.name_binding`, which reads the caption printed before a citation.
     claim_texts: list[str] = []
     claim_spans: list[list[tuple[int, int]]] = []
+    # Every sentence's full citations, found once: a short form ("477 U.S. at 248") is
+    # resolved against the full citations given before it anywhere in the document.
+    extracted = [_extract_citations_spanned(sentence) for sentence in sentences]
 
     for index, sentence in enumerate(sentences):
-        citations, spans = _extract_citations_spanned(sentence)
+        citations, spans = extracted[index]
 
         # A sentence bearing a citation is always kept, however short. The length
         # floor exists to filter prose fragments, and must never be the reason a
         # citation goes unchecked.
-        if not citations and len(sentence) < min_length:
+        if not citations and len(sentence) < min_length and not SHORT_FORM_RE.search(sentence):
             continue
 
         # EVERY quotation, not the first. `quoted_spans` already enumerated them
@@ -1416,15 +1730,50 @@ def extract_claims(text: str, *, min_length: int = 40) -> list[Claim]:
         # called from here. Same signature as the unregistered check: implemented,
         # not connected. Measured on Gamez: both fabricated Destfino quotations
         # share one sentence, and the second produced no finding at all.
-        quotes = [
-            inner.strip()
-            for _, _, inner in quoted_spans(sentence)
+        kept = [
+            (start, end, inner.strip())
+            for start, end, inner in quoted_spans(sentence)
             if MIN_QUOTE_CHARS <= len(inner.strip()) <= MAX_QUOTE_CHARS
         ]
+        quotes = [inner for _, _, inner in kept]
+        # Each quotation is bound to ONE citation, which the quote check alone tries it
+        # against (decisions 2026-12-07, "Word-run quotation bugs: full fix now").
+        # A short form is bound like a citation (Word run 2026-12-08: "…," Anderson, 477
+        # U.S. at 248; see also Twombly, 550 U.S. 544, bound Anderson's quotation to
+        # Twombly, where it read confirmed). Its quotation is tried against the full
+        # citation the short form refers to, or, when it refers to none, not checked.
+        # A sentence whose only citation is a short form is bound too: before, its
+        # quotation was bound to nothing, and the sentence was dropped or its quotation
+        # read "attributed to no source".
+        shorts = short_form_places(sentence, spans) if kept else []
+        bound_to: list[str | None] = []
+        quote_short: list[str | None] = []
+        short_authorities: list[Authority] = []
+        if citations or shorts:
+            for i in bind_quotations(
+                sentence, [(s, e) for s, e, _ in kept], list(spans) + [(s, e) for s, e, *_ in shorts]
+            ):
+                if i is None or i < len(citations):
+                    bound_to.append(None if i is None else citations[i].citation)
+                    quote_short.append(None)
+                    continue
+                s_start, _, s_text, volume, reporter, pin = shorts[i - len(citations)]
+                earlier = [a for k in range(index) for a in extracted[k][0]] + [
+                    a for a, (c_start, _) in zip(citations, spans, strict=True) if c_start < s_start
+                ]
+                target = resolve_short_form(volume, reporter, pin, earlier)
+                bound_to.append(target.citation if target else None)
+                quote_short.append(s_text)
+                if target is not None and all(
+                    target.citation != a.citation for a in [*citations, *short_authorities]
+                ):
+                    short_authorities.append(target)
+        if not any(quote_short):
+            quote_short = []
 
         # Keep uncited sentences only if they read like asserted positions; they
         # matter for adverse-authority work even though no cite-check applies.
-        if not citations and not _looks_like_legal_position(sentence):
+        if not citations and not quote_short and not _looks_like_legal_position(sentence):
             continue
 
         claim = Claim(
@@ -1433,9 +1782,25 @@ def extract_claims(text: str, *, min_length: int = 40) -> list[Claim]:
             cited_authorities=citations,
             quoted_text=quotes[0] if quotes else None,
             quoted_texts=quotes,
+            quote_citations=bound_to,
+            quote_short_forms=quote_short,
+            short_form_authorities=short_authorities,
             locator=f"sentence {index + 1}",
             span=sentence_spans[index],
         )
+        if anchors is not None:
+            base = sentence_spans[index][0]
+            anchors[claim.claim_id] = ClaimAnchor(
+                sentence=sentence_spans[index],
+                # An eyecite match can end at None: that citation is not placed.
+                citations=[
+                    CitationAnchor(citation=a.citation, start=base + start, end=base + end)
+                    for a, (start, end) in zip(citations, spans, strict=True)
+                    if end is not None and end > start
+                ],
+                quotes=[(base + start, base + end) for start, end, _ in kept],
+                quote_citations=bound_to,
+            )
 
         # 🔑 BIND A PROPOSITION ACROSS THE SENTENCE BOUNDARY.
         #

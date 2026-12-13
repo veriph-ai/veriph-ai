@@ -39,11 +39,11 @@ from test_gate import _gate as _gate_with_checks
 from test_store_build import isolated  # noqa: F401  (fixture)
 
 W2 = (
-    "NOT CHECKED in this release: the attribution check. Beacon does not "
+    "NOT CHECKED in this release: the attribution check. veriph.ai does not "
     "compare credited quotations with the declared sources"
 )
 W3 = (
-    "This release of Beacon does not compare a quotation credited to a named "
+    "This release of veriph.ai does not compare a quotation credited to a named "
     "person with the sources the document declares. Their digests are recorded; "
     "nothing was compared. Its absence is not a pass."
 )
@@ -61,14 +61,14 @@ W6 = (
 W7 = (
     "UPDATED 2026-11-27. The attribution check (tier 1: `beacon.attribution` "
     "and `beacon.attribution_check`) is in this release's files but switched "
-    "off by default. The gate, `beacon-verify check` and MCP's `verify_filing` "
+    "off by default. The gate, `veriph-ai check` and MCP's `verify_filing` "
     "and `verify` still accept declared sources and record their digests, and "
     "compare nothing; a run with declared sources carries one finding that says "
     "the check did not run. On a test set it questioned a correctly credited "
     "quote in 16 of 305 trials, above the 3% limit. Its absence is not a pass."
 )
 W8 = (
-    "| Attribution | Nothing. It does not run in this release. | A run whose "
+    "| Attribution | Nothing. It is switched off in this release. | A run whose "
     "file declares sources carries a row that says so. Its absence is not a "
     "pass. |"
 )

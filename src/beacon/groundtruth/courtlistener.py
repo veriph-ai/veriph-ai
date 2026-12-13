@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from html import unescape
 
+from beacon import legacy_names
 from beacon.caption_grade import CaptionGrade, grade_captions
 from beacon.names import both_sides_readable, names_agree
 from beacon.reporter_universe import (
@@ -46,6 +47,7 @@ from beacon.reporter_universe import (
     PINNED_VERSION,
     SeriesVerdict,
     classify_series,
+    installed_version,
 )
 
 from pathlib import Path
@@ -54,6 +56,7 @@ from typing import Any
 import httpx
 
 from beacon import netpolicy
+from beacon.groundtruth import courtlistener_quota
 from beacon.extract import is_wl_citation, law_citation_kind, normalize_citation
 from beacon.groundtruth.local_store import (
     LocalOpinionStore,
@@ -768,6 +771,54 @@ class GroundTruthSource(ABC):
         return type(self).search is not GroundTruthSource.search
 
 
+def _retry_after_seconds(value: str | None) -> float | None:
+    """A `Retry-After` in seconds, or None when absent or not a number of seconds."""
+    if value is None:
+        return None
+    try:
+        seconds = float(value)
+    except ValueError:
+        return None
+    return seconds if seconds >= 0 else None
+
+
+class _LedgerTransport(httpx.AsyncBaseTransport):
+    """The network transport of the client CourtListenerSource builds for itself, counted.
+
+    Every HTTP request that leaves this machine through it takes one slot in the
+    CourtListener ledger first (`courtlistener_quota.account`), retries included, so one
+    count covers every process on this machine that uses the same ledger. A request the
+    ledger refuses is not sent: the lookup reads NOT CHECKED (W-S1a, W-S1b), never FLAGGED.
+    A 429's `Retry-After` is written to the ledger, so other processes wait for it too.
+
+    The slot is taken here and not in `_request`, so only a request that really leaves
+    takes one: an injected client (a test's stub, or a recorded replay) never reaches this
+    transport, and a local-store answer or a cached opinion sends nothing. `_RateLimiter`
+    still spaces this source's requests; the ledger adds the shared hour and day.
+    """
+
+    def __init__(self, inner: httpx.AsyncBaseTransport | None = None) -> None:
+        self._inner = inner if inner is not None else httpx.AsyncHTTPTransport()
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        # `account` may sleep to space requests and takes a file lock, so it runs in a
+        # worker thread, never on the event loop.
+        try:
+            await asyncio.to_thread(courtlistener_quota.account)
+        except courtlistener_quota.QuotaStop as exc:
+            raise GroundTruthUnavailable(courtlistener_quota.stop_text(exc)) from exc
+        response = await self._inner.handle_async_request(request)
+        if response.status_code == 429:
+            wait = _retry_after_seconds(response.headers.get("Retry-After"))
+            if wait is not None:
+                await asyncio.to_thread(courtlistener_quota.record_server_wait, wait,
+                                        str(request.url.copy_with(query=None)))
+        return response
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+
 class _RateLimiter:
     """Minimum-interval throttle. CourtListener is a free nonprofit service;
     Beacon should not be the reason its rate limits tighten."""
@@ -863,6 +914,57 @@ def _parse_form(s: str) -> str:
     return re.sub(r"\b(F|P|So|S\.W|N\.E|N\.W|A|S\.E)\.\s+(\d(?:d|th))\b", r"\1.\2", s)
 
 
+#: How long a CourtListener response may take once connected, by default. Raised from 20 s on
+#: 2026-12-06 (decisions, "Product CourtListener timeout: 60 s default, user-configurable"): a
+#: lookups-on Word run lost two citations to read timeouts at 20 s.
+DEFAULT_READ_TIMEOUT_S = 60.0
+#: The bounds a user may set with TIMEOUT_ENV, in seconds. Any other value, or one that is
+#: not a number, stops the run before any lookup, as an invalid BEACON_NETWORK does.
+MIN_READ_TIMEOUT_S = 5.0
+MAX_READ_TIMEOUT_S = 300.0
+#: Connecting stays short, so an unreachable host still fails fast (or the read timeout, if lower).
+CONNECT_TIMEOUT_S = 10.0
+TIMEOUT_ENV = "BEACON_COURTLISTENER_TIMEOUT"
+
+
+class TimeoutSettingInvalid(netpolicy.NetworkSettingInvalid):
+    """TIMEOUT_ENV is set but is not a number from MIN to MAX. A subclass of the invalid
+    BEACON_NETWORK error, so every place that stops a run for that setting stops it for
+    this one, with one line, before anything is sent."""
+
+
+def read_timeout_setting() -> tuple[float, str]:
+    """The read timeout in seconds, and where it came from: "default" or "environment".
+    Raises `TimeoutSettingInvalid` for any other value. Read at every call."""
+    raw = os.environ.get(TIMEOUT_ENV)
+    if raw is None or not raw.strip():
+        return DEFAULT_READ_TIMEOUT_S, "default"
+    try:
+        value = float(raw)
+    except ValueError:
+        value = float("nan")
+    if not (MIN_READ_TIMEOUT_S <= value <= MAX_READ_TIMEOUT_S):  # NaN fails this too
+        raise TimeoutSettingInvalid(
+            f"{TIMEOUT_ENV} must be a number of seconds from {MIN_READ_TIMEOUT_S:g} to "
+            f"{MAX_READ_TIMEOUT_S:g} (unset means {DEFAULT_READ_TIMEOUT_S:g}); got {raw!r}"
+        )
+    return value, "environment"
+
+
+def courtlistener_timeout() -> httpx.Timeout:
+    """The timeout every CourtListener request in the product uses."""
+    read, _ = read_timeout_setting()
+    return httpx.Timeout(read, connect=min(CONNECT_TIMEOUT_S, read))
+
+
+def timeout_sentence() -> str:
+    """doctor's line, naming the setting's source. An invalid setting raises."""
+    read, source = read_timeout_setting()
+    if source == "environment":
+        return f"CourtListener timeout: {read:g} s (from {TIMEOUT_ENV})"
+    return f"CourtListener timeout: {read:g} s (the default; set {TIMEOUT_ENV} to change it)"
+
+
 class CourtListenerSource(GroundTruthSource):
     """Free public citation ground truth.
 
@@ -909,7 +1011,7 @@ class CourtListenerSource(GroundTruthSource):
         self._opinion_cache = (
             Path(opinion_cache_dir)
             if opinion_cache_dir
-            else Path(os.environ.get("BEACON_OPINION_CACHE", "~/.cache/beacon/opinions"))
+            else Path(os.environ.get("BEACON_OPINION_CACHE", str(legacy_names.opinion_cache())))
             .expanduser()
         )
         #: Count of opinion-text fetches that actually hit the network (cache
@@ -950,8 +1052,9 @@ class CourtListenerSource(GroundTruthSource):
     def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
             self._client = httpx.AsyncClient(
-                timeout=httpx.Timeout(20.0),
+                timeout=courtlistener_timeout(),
                 headers={"User-Agent": netpolicy.user_agent()},
+                transport=_LedgerTransport(),
             )
         return self._client
 
@@ -1210,6 +1313,15 @@ class CourtListenerSource(GroundTruthSource):
             await self._read_court_opinion(resolution)
             if not resolution.full_text:
                 resolution.unavailable_reason = "opinion record carried no text body"
+            elif is_court_opinion(resolution.opinion_type):
+                # D, the opinion's own Decided line, by the rule the store path uses. Only
+                # the court's own opinion: a dissent or concurrence kept because none of the
+                # first MAX_OPINIONS_READ was the court's is not read for the year. Before
+                # this, D was never set in API mode, so every year read UNVERIFIED
+                # (decisions 2026-12-06, "green must work with API lookups").
+                resolution.decided_year, resolution.decided_line = decided_from_texts(
+                    resolution.full_text, [], None
+                )
         return resolution
 
     async def _read_court_opinion(self, resolution: Resolution) -> None:
@@ -1267,7 +1379,7 @@ class CourtListenerSource(GroundTruthSource):
                     unavailable_reason=(
                         f"{base} is written without zero padding, and the CourtListener "
                         "corpus files two different decisions under its padded and "
-                        "unpadded forms, so Beacon cannot tell which one the brief "
+                        "unpadded forms, so veriph.ai cannot tell which one the brief "
                         "means. Existence is not confirmed; check this citation directly."
                     ),
                 )
@@ -1353,14 +1465,14 @@ class CourtListenerSource(GroundTruthSource):
                 nb = self._local_store.neighbourhood_count(lookup)
                 if nb is None:
                     where = (
-                        "Beacon could not determine whether the corpus covers "
+                        "veriph.ai could not determine whether the corpus covers "
                         "this reporter and volume at all."
                     )
                 elif nb == 0:
                     where = (
                         "⚠️ The corpus holds NO citations in this reporter and "
                         "volume, so it cannot speak to this citation either way. "
-                        "This is a gap in Beacon's coverage, NOT a signal about "
+                        "This is a gap in veriph.ai's coverage, NOT a signal about "
                         "the citation — check it in Westlaw or Lexis."
                     )
                 else:
@@ -1490,7 +1602,7 @@ class CourtListenerSource(GroundTruthSource):
                     found=False,
                     coverage_gap=True,
                     unavailable_reason=(
-                        f"{citation!r} is a {kind}. Beacon's ground truth is "
+                        f"{citation!r} is a {kind}. veriph.ai's ground truth is "
                         "CourtListener, which holds case law only; the citation "
                         "index contains no U.S.C. or C.F.R. entries at all. This "
                         "authority was NOT CHECKED, and its absence here is a "
@@ -1518,12 +1630,14 @@ class CourtListenerSource(GroundTruthSource):
                 return Resolution(
                     found=False,
                     unavailable_reason=(
-                        f"{citation!r} cites reporter series {series!r}, which does "
-                        f"not appear in reporters_db {PINNED_VERSION} — a curated "
+                        f"{citation!r} cites reporter series {series!r}, which is "
+                        f"not in the installed {installed_version()} — a curated "
                         "enumeration of American reporters maintained by Free Law "
-                        f"Project, verified {PINNED_AT.isoformat()}. This is not a "
-                        "failure to find the case: no such reporter series is "
-                        "recorded as existing as of that date."
+                        "Project; the series treated as impossible were last verified "
+                        f"on {PINNED_AT.isoformat()} against reporters_db "
+                        f"{PINNED_VERSION}. This is not a "
+                        "failure to find the case: the series is not in that list "
+                        "as of that date."
                     ),
                 ), None
             return Resolution(
@@ -1961,6 +2075,9 @@ def shipped_source(api_token: str | None) -> tuple[GroundTruthSource, dict[str, 
     """
     # An invalid setting stops the run before anything is built or sent.
     enabled = netpolicy.lookups_enabled()
+    read_timeout_setting()
+    courtlistener_quota.tier_setting()
+    courtlistener_quota.ledger_setting()
 
     import sqlite3
 

@@ -499,7 +499,7 @@ def test_a_file_url_is_prose(tmp_path):
     )
     assert sources[0].text is None
     assert reasons == [
-        "file:///tmp/note: a descriptive entry, not a source Beacon can read"
+        "file:///tmp/note: a descriptive entry, not a source veriph.ai can read"
     ]
 
 

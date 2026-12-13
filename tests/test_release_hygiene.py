@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
-DATA_ROOT_UNSET = "$BEACON_DATA_ROOT is not set; set it to the folder that holds Beacon's local data"
+DATA_ROOT_UNSET = "$BEACON_DATA_ROOT is not set; set it to the folder that holds veriph.ai's local data"
 LEDGER_UNSET = ("$BEACON_CL_LEDGER is not set; set it to the one ledger file every user of this "
                 "credential shares")
 LEDGER_RELATIVE = ("$BEACON_CL_LEDGER is not an absolute path; set it to the one ledger file every "
@@ -119,20 +119,28 @@ def _cwd(tmp_path) -> Path:
     return cwd
 
 
-def test_the_ledger_unset_refuses_every_use_and_makes_no_file(monkeypatch, tmp_path):
+def test_the_ledger_unset_is_the_settings_folder_file_and_nothing_lands_in_the_working_folder(
+        monkeypatch, tmp_path):
+    """Unset, the ledger is courtlistener-ledger.json in the veriph-ai settings folder (ruled
+    2026-12-07; before it, an unset ledger was refused). Never a path of the build machine, and
+    never the working folder."""
     cwd = _cwd(tmp_path)
     monkeypatch.chdir(cwd)
+    config = tmp_path / "user-config-here"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
+    monkeypatch.setenv("LOCALAPPDATA", str(config))  # the settings folder on Windows
     q = _reload_quota(monkeypatch)
-    with pytest.raises(ValueError) as ex:
-        q._load()
-    assert str(ex.value) == LEDGER_UNSET
-    with pytest.raises(ValueError) as ex:
-        q._save({})
-    assert str(ex.value) == LEDGER_UNSET
-    with pytest.raises(ValueError) as ex:
-        with q._ledger_lock():
-            pass
-    assert str(ex.value) == LEDGER_UNSET
+    expected = config / "veriph-ai" / "courtlistener-ledger.json"
+    assert q._ledger_path() == str(expected)
+    assert q.ledger_setting() == (str(expected), "default")
+    led = q._load()
+    assert led["history"] == [] and not expected.exists()
+    with q._ledger_lock():
+        q._save(led)
+    assert expected.exists() and Path(str(expected) + ".lock").exists()
+    if os.name != "nt":
+        assert expected.parent.stat().st_mode & 0o777 == 0o700
+        assert expected.stat().st_mode & 0o777 == 0o600
     assert list(cwd.iterdir()) == []
 
 
@@ -153,7 +161,7 @@ def test_a_relative_ledger_is_refused_and_makes_no_file(monkeypatch, tmp_path):
     assert list(cwd.iterdir()) == []
 
 
-def test_an_absolute_lock_path_works_while_the_ledger_is_still_unset(monkeypatch, tmp_path):
+def test_an_absolute_lock_path_set_with_an_unset_ledger_is_the_lock_used(monkeypatch, tmp_path):
     cwd = _cwd(tmp_path)
     monkeypatch.chdir(cwd)
     locks = tmp_path / "locks"
@@ -162,9 +170,8 @@ def test_an_absolute_lock_path_works_while_the_ledger_is_still_unset(monkeypatch
     q.LEDGER_LOCK = str(locks / "ledger.lock")
     with q._ledger_lock():
         pass
-    with pytest.raises(ValueError) as ex:
-        q._load()
-    assert str(ex.value) == LEDGER_UNSET
+    assert (locks / "ledger.lock").exists()
+    assert q._load()["history"] == []
     assert list(cwd.iterdir()) == []
 
 

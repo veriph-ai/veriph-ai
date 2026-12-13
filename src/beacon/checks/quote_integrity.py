@@ -31,6 +31,7 @@ import unicodedata
 from collections import Counter
 from difflib import SequenceMatcher
 from enum import StrEnum
+from functools import cache, lru_cache
 
 from beacon.checks.attachment import Attachment
 from beacon.checks.base import Check, CheckContext, CheckResult
@@ -39,8 +40,9 @@ from beacon.textutil import (
     _ELLIPSIS_RE,
     _EQUIV_TABLE,
     _LINE_BREAK_HYPHEN_RE,
+    SOFT_HYPHEN_BREAK_RE,
     normalise_for_comparison,
-    rejoin_line_breaks,
+    rejoin_line_breaks_sites,
     split_on_ellipsis,
     strip_bracket_alterations,
     unpaired_quote_marks,
@@ -110,9 +112,9 @@ def _is_word_ending(stem: str, replaced: str) -> bool:
 def _word_at(source: str, index: int) -> str:
     """The whole source word that `index` falls inside."""
     lo = hi = index
-    while lo > 0 and source[lo - 1].isalnum():
+    while lo > 0 and (source[lo - 1].isalnum() or not _is_boundary(source, lo - 1)):
         lo -= 1
-    while hi < len(source) and source[hi].isalnum():
+    while hi < len(source) and (source[hi].isalnum() or not _is_boundary(source, hi + 1)):
         hi += 1
     return source[lo:hi]
 
@@ -142,6 +144,16 @@ def _edge_miss(source: str, at: int, end: int, edge_left: str, edge_right: str) 
     return None
 
 
+#: How a tier is printed, where that differs from its stored value. The stored value
+#: "normalised" stays, since records and JSON readers hold it; users read US spelling.
+_TIER_LABEL = {"normalised": "normalized"}
+
+
+def tier_label(tier: str) -> str:
+    """The tier as a finding prints it."""
+    return _TIER_LABEL.get(str(tier), str(tier))
+
+
 #: How each edge is named. An inner edge is one beside an ellipsis.
 _BEGINS, _ENDS = "the quotation begins", "the quotation ends"
 _BESIDE_ELLIPSIS = "a fragment of the quotation beside an ellipsis stops"
@@ -161,6 +173,17 @@ class MatchTier(StrEnum):
     """Every fragment of an elided quotation places in order at word boundaries, but in
     every such placement the source text an inner ellipsis leaves out holds a negation.
     Reported UNVERIFIED: it neither passes nor accuses (scope 3, Rule A)."""
+    JOINED_ACROSS_LINE_BREAK = "joined_across_line_break"
+    """The wording matches only if two source words on either side of a line break are
+    read as one word: "now" / "here" read as "nowhere". The source may print two words
+    there, so the join cannot be checked. Reported UNVERIFIED, naming the words: never a
+    pass and never an accusation."""
+    END_MARK_CHANGED = "end_mark_changed"
+    """The words match, but the quotation ends in a different mark from the source where
+    one of them is a question mark or an exclamation mark: a question quoted as a
+    statement, or a statement as a question. Reported UNVERIFIED, naming both marks: never
+    a pass and never an accusation. A closing period where the source goes on, or has a
+    comma, is ordinary quoting and is not this tier."""
     EDGE_INSIDE_WORD = "edge_inside_word"
     """Every word places, but only with an edge of the quotation (or of a fragment beside
     an ellipsis) inside a source word: "constitutional" found in "unconstitutional".
@@ -182,7 +205,32 @@ def match_quote(
     # A source word split across a line or page break is joined only where the
     # quotation places it, aligned (T′). Unaligned
     # splits stay, so "found in\nformal" never becomes "informal".
-    source_text = rejoin_line_breaks(quote, source_text or "")
+    # 🛑 An aligned join is still a guess: "applies now\nhere" joined to "nowhere" made a
+    # quotation reading "applies nowhere" EXACT, reversing the source. A match that holds
+    # only with a join is therefore never VERIFIED; it is UNVERIFIED, naming the words.
+    original = source_text or ""
+    joined, joins = rejoin_line_breaks_sites(quote, original)
+    tier, explanation = _match_quote_in(quote, joined, prepared_source=prepared_source)
+    if not joins or tier not in _VERIFIED_TIERS:
+        return tier, explanation
+    plain = _match_quote_in(quote, original, prepared_source=prepared_source)
+    if plain[0] in _VERIFIED_TIERS:
+        return plain
+    return MatchTier.JOINED_ACROSS_LINE_BREAK, _joined_explanation(joins)
+
+
+def _joined_explanation(joins: list[tuple[str, str]]) -> str:
+    named = "; ".join(f"“{left}” and “{right}” as “{left}{right}”" for left, right in joins)
+    return (
+        "the wording matches only if words on either side of a line break in the source "
+        f"are read as one word ({named}); the source may print two separate words there"
+    )
+
+
+def _match_quote_in(
+    quote: str, source_text: str, *, prepared_source: str | None = None
+) -> tuple[MatchTier, str]:
+    """`match_quote` on a source already rejoined (or deliberately not)."""
     if not quote.strip() or not source_text.strip():
         return MatchTier.NOT_FOUND, "empty quotation or empty source text"
 
@@ -339,7 +387,7 @@ QUOTE_OVER_NEGATION_EXPLANATION = (
     "they are placed, the source text an ellipsis leaves out holds a negation ({word!r})."
 )
 QUOTE_OVER_NEGATION_BASIS_REST = (
-    " Leaving out a negation can reverse what the court said, so Beacon does not verify the "
+    " Leaving out a negation can reverse what the court said, so veriph.ai does not verify the "
     "quotation. This is NOT a finding that the quotation is inaccurate. Read the omitted text."
 )
 
@@ -499,11 +547,43 @@ def _bracket_segments(quote: str):
     return segments
 
 
+#: An apostrophe between two letters is inside a word: "can" is not a word of "can't".
+_INWORD_APOSTROPHES = frozenset("'’")
+#: Hyphens, after normalization and before it. The em-dash also normalizes to "-", so a
+#: hyphen alone cannot say whether two words are one; see `_NEGATING_PREFIXES`.
+_HYPHENS = frozenset("-‐‑")
+#: A hyphen is inside a word only after one of these, where a quotation that drops the
+#: prefix says the opposite: "binding" is not a word of "non-binding". Any other hyphen
+#: (or an unspaced em-dash, which reads the same here) is still a word edge.
+_NEGATING_PREFIXES = frozenset({"non", "un", "anti", "counter", "dis", "mis", "not", "no"})
+
+
+def _joins_word(source: str, mark: int) -> bool:
+    """True if the apostrophe or hyphen at `mark`, which has a letter or digit on each
+    side, joins one word rather than separating two."""
+    if source[mark] in _INWORD_APOSTROPHES:
+        return True
+    if source[mark] not in _HYPHENS:
+        return False
+    lo = mark
+    while lo > 0 and source[lo - 1].isalnum():
+        lo -= 1
+    return source[lo:mark].lower() in _NEGATING_PREFIXES
+
+
 def _is_boundary(source: str, index: int) -> bool:
     """True if `index` falls between words in the prepared source."""
     if index <= 0 or index >= len(source):
         return True
-    return not (source[index - 1].isalnum() and source[index].isalnum())
+    before, after = source[index - 1], source[index]
+    if before.isalnum() and after.isalnum():
+        return False
+    # "can|'t" and "non-|binding": a mark with a letter or digit on each side.
+    if (before.isalnum() and index + 1 < len(source) and source[index + 1].isalnum()
+            and _joins_word(source, index)):
+        return False
+    return not (after.isalnum() and index >= 2 and source[index - 2].isalnum()
+                and _joins_word(source, index - 1))
 
 
 def _bracketed_match(quote: str, prepared_source: str) -> tuple[MatchTier, str] | None:
@@ -985,10 +1065,42 @@ def _condition_2_no_sibling_verification(
             AbstentionKind.SIBLING_VERIFIED_THIS_QUOTATION,
             "this same quotation was verified against another authority cited in the "
             "same passage, so the mismatch here is which citation the quotation was "
-            "bound to — an artifact of how Beacon reads a multi-citation sentence, not "
+            "bound to — an artifact of how veriph.ai reads a multi-citation sentence, not "
             "a defect in the brief",
         )
     return None
+
+
+#: Added to a launch-scope miss whose quotation verified under another citation in the claim.
+SIBLING_VERIFIED_MISS_BASIS = (
+    " The same quotation was verified against another citation in this passage, so this miss "
+    "is how veriph.ai paired the quotation with the citations, not a defect in the brief."
+)
+
+
+def _tag_sibling_verified_misses(
+    findings: list[Finding], not_accused: list[tuple[int, str, str]],
+    verified_in_claim: dict[str, set[str]],
+) -> None:
+    """Tag, in place, each launch-scope miss whose exact quotation verified under another
+    citation in the same claim, with condition 2's kind, as the abstention policy tags an
+    accusation it withholds. The row stays UNVERIFIED; the tag only says why.
+
+    Before this, a launch-scope miss never reached the abstention policy, so it was never
+    tagged, and a quotation each case confirmed read UNVERIFIED in Word because it was also
+    tried under its neighbor (decisions 2026-12-06, finding 8)."""
+    kind = AbstentionKind.SIBLING_VERIFIED_THIS_QUOTATION
+    for index, claim_id, quote in not_accused:
+        if _condition_2_no_sibling_verification(claim_id, quote, verified_in_claim) is None:
+            continue
+        f = findings[index]
+        head, sep, tail = (f.summary or "").partition(" not verified: ")
+        if not sep:  # not the launch-scope row's wording; a test pins it
+            continue
+        findings[index] = f.model_copy(update={
+            "summary": f"{head} not verified [{kind}]: {tail}",
+            "basis": (f.basis or "") + SIBLING_VERIFIED_MISS_BASIS,
+        })
 
 
 def _condition_3_is_a_quotation(
@@ -1220,9 +1332,13 @@ _TIER_RANK = {
     # case and NEAR_MISS in another must stay UNVERIFIED, not be accused (an em-dash lost
     # from one text). The cost, recorded: a genuine NEAR_MISS in one text can be masked by
     # this tier in another.
-    MatchTier.EDGE_INSIDE_WORD: 6,
-    MatchTier.NEAR_MISS: 7,
-    MatchTier.NOT_FOUND: 8,
+    # Unverified like the edge tier, and ahead of it: the words were all found as words.
+    MatchTier.JOINED_ACROSS_LINE_BREAK: 6,
+    # Unverified, and the words were all found: beside the join tier.
+    MatchTier.END_MARK_CHANGED: 7,
+    MatchTier.EDGE_INSIDE_WORD: 8,
+    MatchTier.NEAR_MISS: 9,
+    MatchTier.NOT_FOUND: 10,
 }
 
 #: The tiers that say the wording is NOT in the text. Only these are absence claims,
@@ -1244,14 +1360,14 @@ _VERIFIED_TIERS = frozenset({MatchTier.EXACT, MatchTier.NORMALISED, MatchTier.EL
 #: Served words, Rules B and C (approved by the owner as written, 2026-11-28).
 QUOTE_BRACKETED_SUMMARY = "Quotation from {cite} not verified (a bracket changes or adds words)"
 QUOTE_BRACKETED_BASIS_TAIL = (
-    "A bracketed change can alter what the court said, and Beacon does not judge meaning, so "
+    "A bracketed change can alter what the court said, and veriph.ai does not judge meaning, so "
     "the quotation is not verified. This is NOT a finding that the quotation is inaccurate. "
     "Compare the bracketed words with the source."
 )
 QUOTE_DISSENT_ONLY_SUMMARY = "Quotation from {cite} not verified (found only in a dissent)"
 QUOTE_DISSENT_ONLY_BASIS = (
     "The wording was found only in a dissent, not in the opinion of the court. A dissent is "
-    "not the holding, so Beacon does not verify the quotation as the court's. This is NOT a "
+    "not the holding, so veriph.ai does not verify the quotation as the court's. This is NOT a "
     "finding that the quotation is inaccurate. If the brief quotes the dissent and says so, "
     "the wording matched."
 )
@@ -1271,7 +1387,7 @@ QUOTE_ACCUSATIONS_THIS_RELEASE = False
 _NOT_ACCUSED_TIERS = _ABSENCE_TIERS
 
 NOT_ACCUSED_BASIS = (
-    "Beacon could not confirm this quotation in its stored text of the cited case. "
+    "veriph.ai could not confirm this quotation in its stored text of the cited case. "
     "This release does not judge whether a quotation is accurate, so nothing was found "
     "either way. Check the wording against the source. This is not a pass."
 )
@@ -1300,12 +1416,274 @@ _C2_TERMINAL_RE = re.compile(r"[\s.,;:’”'\"]+$")
 #: an earlier version; a later version narrowed it.
 _C2_ENDS_IN_ELLIPSIS_RE = re.compile(r"(?:…|\.\.\.|\. \. \.)\s*$")
 _C2_STAR_PAGE_RE = re.compile(r"\*\d{1,5}\b")
-#: A court's ECF header stamped through a brief ("Case: 21-1234 Document: 12 Page: 7 …").
-_C2_BRIEF_HEADER_RE = re.compile(
-    r"(?:\b\d{1,3}\s+)?(?:USCA\d+\s+)?Case:?\s*[\w:.\-]+.*?(?:Page:?\s*\d+(?:\s+of\s+\d+)?"
-    r"|Entry ID:?\s*\d+|PageID[#.:]*\s*\d+)(?:\s+Date Filed:?\s*[\d/]+)?(?:\s+Entry ID:?\s*\d+)?",
-    re.I,
+#: The court's ECF header stamped through a brief ("Case: 21-1234 Document: 12 Page: 7 …"),
+#: stripped from the quotation before comparison. Between the docket and the closing page
+#: field only stamp fields may sit, each a keyword bound to a number, as in textutil's
+#: `_STAMP_FIELD`, so no field matches prose: also the bankruptcy fields ("Entered 01/03/20
+#: 12:34:56 Desc Main Document"), "ECF No. 5", a court code in capitals ("Filed on 01/02/20
+#: in TXSD"), and the Ninth Circuit's bare date and "ID: 11630551". An unbounded `.*?`
+#: between "case" and "page N" once deleted a planted clause, so the docket must hold a digit
+#: and the gaps stay on one line. A stamp with a field not listed stays in the quotation,
+#: which then reads unverified.
+#:
+#: WHY A SCANNER AND NOT A REGEX. Written as one regular expression, the header let a brief
+#: plant a stall twice: repeated "Entry 1" fields (13 s at 138 characters), and after the
+#: fields were made atomic, "Case " + digits + " Entry" + spaces (18.8 s at 600 characters),
+#: where the docket's two greedy runs around one digit and the failing field's three
+#: adjacent `\s*` still backtracked. Python's engine retries the same place in the pattern at
+#: the same place in the text many times over. The matcher below reads the same pattern,
+#: with the same first match at each start and the same atomic field group, and explores
+#: each (place in the pattern, place in the text) pair once, so its time grows with the
+#: length of the text. A cheap regex with no nested repetition finds where a header can
+#: start. This step runs on the quotation only, never on the source.
+@cache
+def _hs_cls(pattern: str, ci: bool):
+    rx = re.compile(pattern, re.I if ci else 0)
+    return lru_cache(maxsize=4096)(lambda c: rx.fullmatch(c) is not None)
+
+
+def _hs_char(pattern, ci=True):
+    return ("c", _hs_cls(pattern, ci))
+
+
+def _hs_lit(text, ci=True):
+    return ("s", tuple(_hs_char(re.escape(ch), ci) for ch in text))
+
+
+def _hs_seq(*parts):
+    return ("s", parts)
+
+
+def _hs_alt(*parts):
+    return ("a", parts)
+
+
+def _hs_star(p, lazy=False):
+    return ("*", p, lazy)
+
+
+def _hs_plus(p):
+    return _hs_seq(p, _hs_star(p))
+
+
+def _hs_opt(p):
+    return ("?", p)
+
+
+def _hs_rep(p, lo, hi):
+    tail = None
+    for _ in range(hi - lo):
+        tail = _hs_opt(_hs_seq(p, tail) if tail else p)
+    return _hs_seq(*([p] * lo + ([tail] if tail else [])))
+
+
+def _hs_atomic(p):
+    return ("A", p)
+
+
+_HS_WB = ("b",)
+
+
+class _HsProg:
+    """Compiled to instructions: ('c', pred), ('split', x, y) trying x first,
+    ('jmp', x), ('b',) a word boundary, ('A', prog) an atomic group, ('m',)."""
+
+    def __init__(self, node):
+        self.code = []
+        self._emit(node)
+        self.code.append(("m",))
+
+    def _emit(self, n):
+        k = n[0]
+        code = self.code
+        if k == "c" or k == "b":
+            code.append(n)
+        elif k == "s":
+            for p in n[1]:
+                self._emit(p)
+        elif k == "a":
+            jumps = []
+            for i, p in enumerate(n[1]):
+                if i < len(n[1]) - 1:
+                    at = len(code)
+                    code.append(None)
+                    self._emit(p)
+                    jumps.append(len(code))
+                    code.append(None)
+                    code[at] = ("split", at + 1, len(code))
+                else:
+                    self._emit(p)
+            for j in jumps:
+                code[j] = ("jmp", len(code))
+        elif k == "?":
+            at = len(code)
+            code.append(None)
+            self._emit(n[1])
+            code[at] = ("split", at + 1, len(code))
+        elif k == "*":
+            at = len(code)
+            code.append(None)
+            self._emit(n[1])
+            code.append(("jmp", at))
+            code[at] = ("split", len(code), at + 1) if n[2] else ("split", at + 1, len(code))
+        elif k == "A":
+            code.append(("A", _HsProg(n[1])))
+        else:  # pragma: no cover
+            raise ValueError(k)
+
+    def run(self, s, start, seen, wordc, amemo):
+        """The end of the first match at `start` in leftmost-first order, or -1.
+
+        `seen` holds (pc, pos) pairs already explored: there are no captures and no
+        empty loops, so a pair reached again cannot lead to a match the first visit
+        missed. Each pair is explored once, so the work is bounded by the program
+        size times the text length."""
+        code, n = self.code, len(s)
+        stack = [(0, start)]
+        while stack:
+            pc, pos = stack.pop()
+            while True:
+                if (pc, pos) in seen:
+                    break
+                seen.add((pc, pos))
+                op = code[pc]
+                k = op[0]
+                if k == "c":
+                    if pos < n and op[1](s[pos]):
+                        pc, pos = pc + 1, pos + 1
+                        continue
+                    break
+                if k == "split":
+                    stack.append((op[2], pos))
+                    pc = op[1]
+                    continue
+                if k == "jmp":
+                    pc = op[1]
+                    continue
+                if k == "b":
+                    before = pos > 0 and wordc(s[pos - 1])
+                    after = pos < n and wordc(s[pos])
+                    if before != after:
+                        pc += 1
+                        continue
+                    break
+                if k == "A":
+                    end = op[1].first_end(s, pos, wordc, amemo)
+                    if end < 0:
+                        break
+                    pc, pos = pc + 1, end
+                    continue
+                return pos  # "m"
+        return -1
+
+    def first_end(self, s, pos, wordc, amemo):
+        """An atomic group's one end at `pos` (or -1): the first match, never another."""
+        key = (id(self), pos)
+        if key not in amemo:
+            amemo[key] = self.run(s, pos, set(), wordc, amemo)
+        return amemo[key]
+
+
+
+_HS_WS = _hs_char(r"\s")
+_HS_H = _hs_char(r"[^\S\n]")
+_HS_D = _hs_char(r"\d")
+
+
+def _hs_ws0():
+    return _hs_star(_HS_WS)
+
+
+_HS_DATE = _hs_seq(_hs_rep(_HS_D, 1, 2), _hs_lit("/"), _hs_rep(_HS_D, 1, 2), _hs_lit("/"), _hs_rep(_HS_D, 2, 4))
+_HS_FIELD_ATOMIC = _hs_alt(
+    _hs_seq(_hs_lit("Doc"), _hs_opt(_hs_lit("ument")), _hs_opt(_hs_lit(".")), _hs_ws0(), _hs_star(_hs_char(r"[:#]")), _hs_ws0(),
+         _hs_opt(_hs_lit("#")), _hs_plus(_HS_D), _hs_opt(_hs_seq(_hs_lit("-"), _hs_plus(_HS_D)))),
+    _HS_DATE,
+    _hs_seq(_hs_lit("ID"), _hs_opt(_hs_lit(":")), _hs_ws0(), _hs_plus(_HS_D)),
+    _hs_seq(_hs_lit("ECF"), _hs_plus(_HS_WS), _hs_lit("No"), _hs_opt(_hs_lit(".")), _hs_ws0(), _hs_plus(_HS_D), _hs_opt(_hs_seq(_hs_lit("-"), _hs_plus(_HS_D)))),
+    _hs_seq(_hs_opt(_hs_seq(_hs_lit("Date"), _hs_plus(_HS_WS))), _hs_lit("Filed"), _hs_opt(_hs_seq(_hs_plus(_HS_WS), _hs_lit("on"))), _hs_opt(_hs_lit(":")),
+         _hs_ws0(), _HS_DATE),
+    _hs_seq(_hs_lit("Entered"), _hs_opt(_hs_lit(":")), _hs_ws0(), _HS_DATE,
+         _hs_opt(_hs_seq(_hs_plus(_HS_WS), _hs_rep(_HS_D, 1, 2), _hs_lit(":"), _hs_rep(_HS_D, 2, 2), _hs_opt(_hs_seq(_hs_lit(":"), _hs_rep(_HS_D, 2, 2)))))),
+    _hs_seq(_hs_lit("Desc"), _hs_plus(_HS_WS), _hs_lit("Main"), _hs_plus(_HS_WS), _hs_lit("Document")),
+    _hs_seq(_hs_lit("Entry"), _hs_ws0(), _hs_opt(_hs_lit("ID")), _hs_ws0(), _hs_star(_hs_char(r"[:#]")), _hs_ws0(), _hs_plus(_HS_D)),
+    _hs_seq(_hs_lit("DktEntry"), _hs_ws0(), _hs_star(_hs_char(r"[:#]")), _hs_ws0(), _hs_plus(_hs_char(r"[\d.\-]"))),
 )
+_HS_STAMP_FIELD = _hs_alt(
+    _hs_atomic(_HS_FIELD_ATOMIC),
+    _hs_seq(_hs_lit("in", ci=False), _hs_plus(_HS_WS), _hs_rep(_hs_char("[A-Z]", ci=False), 2, 6)),
+)
+_HS_DOCKET_CH = _hs_char(r"[\w:.\-]")
+_HS_HEADER = _hs_seq(
+    _hs_opt(_hs_seq(_HS_WB, _hs_rep(_HS_D, 1, 3), _hs_plus(_HS_WS))),
+    _hs_opt(_hs_seq(_hs_lit("USCA"), _hs_plus(_HS_D), _hs_plus(_HS_WS))),
+    _hs_lit("Case"), _hs_opt(_hs_lit(":")), _hs_ws0(), _hs_opt(_hs_seq(_hs_lit("No"), _hs_opt(_hs_lit(".")), _hs_ws0())),
+    _hs_star(_HS_DOCKET_CH), _HS_D, _hs_star(_HS_DOCKET_CH),
+    _hs_star(_hs_seq(_hs_opt(_hs_lit(",")), _hs_plus(_HS_H), _HS_STAMP_FIELD), lazy=True),
+    _hs_opt(_hs_lit(",")), _hs_star(_HS_H),
+    _hs_alt(
+        _hs_seq(_hs_lit("Page"), _hs_opt(_hs_lit(":")), _hs_ws0(), _hs_plus(_HS_D), _hs_opt(_hs_seq(_hs_plus(_HS_WS), _hs_lit("of"), _hs_plus(_HS_WS), _hs_plus(_HS_D)))),
+        _hs_seq(_hs_lit("Entry ID"), _hs_opt(_hs_lit(":")), _hs_ws0(), _hs_plus(_HS_D)),
+        _hs_seq(_hs_lit("PageID"), _hs_star(_hs_char(r"[#.:]")), _hs_ws0(), _hs_plus(_HS_D)),
+    ),
+    _hs_opt(_hs_seq(_hs_plus(_HS_WS), _hs_lit("Date Filed"), _hs_opt(_hs_lit(":")), _hs_ws0(), _hs_plus(_hs_char(r"[\d/]")))),
+    _hs_opt(_hs_seq(_hs_plus(_HS_WS), _hs_lit("Entry ID"), _hs_opt(_hs_lit(":")), _hs_ws0(), _hs_plus(_HS_D))),
+)
+#: Where a header can start: what the pattern must read before its docket. A start
+#: this does not find cannot be the start of a header.
+_HS_HEADER_START = re.compile(r"(?:\b\d{1,3}\s+)?(?:USCA\d+\s+)?Case", re.I)
+
+
+class _HsSpan:
+    __slots__ = ("_a", "_b", "_s")
+
+    def __init__(self, s, a, b):
+        self._s, self._a, self._b = s, a, b
+
+    def start(self):
+        return self._a
+
+    def end(self):
+        return self._b
+
+    def group(self, i=0):
+        return self._s[self._a : self._b]
+
+
+class _HeaderScanner:
+    """`finditer` and `sub` with the header pattern's matches, in linear time."""
+
+    def __init__(self):
+        self._prog = _HsProg(_HS_HEADER)
+        self._wordc = _hs_cls(r"\w", False)
+
+    def finditer(self, s):
+        pos, seen, amemo = 0, set(), {}
+        while True:
+            m = _HS_HEADER_START.search(s, pos)
+            if m is None:
+                return
+            at = m.start()
+            end = self._prog.run(s, at, seen, self._wordc, amemo)
+            if end < 0:
+                pos = at + 1
+                continue
+            yield _HsSpan(s, at, end)
+            seen = set()
+            pos = end
+
+    def sub(self, repl, s):
+        out, pos = [], 0
+        for m in self.finditer(s):
+            out.append(s[pos : m.start()])
+            out.append(repl)
+            pos = m.end()
+        out.append(s[pos:])
+        return "".join(out)
+
+
+#: The header step uses `finditer` and `sub` as the regex did.
+_C2_BRIEF_HEADER_RE = _HeaderScanner()
 _C2_DASH_PAGE_RE = re.compile(r"(?:^|\s)-\s*\d{1,3}\s*-(?=\s)")
 
 
@@ -1368,8 +1746,61 @@ def _best_match(quote: str, texts: list[tuple[str, str | None]]):
     if best[0] in _ABSENCE_TIERS:
         u = _u_rule(quote, q, ts)
         if u is not None:
-            return u
+            best = u
+    if best[0] in _VERIFIED_TIERS and (changed := _end_mark_change(quote, texts)) is not None:
+        return MatchTier.END_MARK_CHANGED, changed, best[2]
     return best
+
+
+#: Closing quotation marks and brackets that may sit after a sentence's final mark.
+_END_CLOSERS = "\"'’”)] \t\n"
+#: Fewer words than this at the end of the quotation are not placed: too common to say
+#: which sentence of the source they close.
+_END_MIN_WORDS = 3
+
+
+def _end_mark(text: str, at: int) -> str:
+    """The mark at `at` in `text`, past closing quotation marks: ".", "?", "!", or ""."""
+    while at < len(text) and text[at] in _END_CLOSERS:
+        at += 1
+    return text[at] if at < len(text) and text[at] in ".?!" else ""
+
+
+def _end_mark_change(quote: str, texts) -> str | None:
+    """Why a verified quotation's final mark misstates the source, or None.
+
+    It does when the quotation ends in "." and every place its last words stand in the
+    source ends them with "?" or "!", or when it ends in "?" or "!" and no such place
+    ends them with that mark. A period where the source goes on, or has a comma, is
+    ordinary quoting and passes as before. Where the last words cannot be placed
+    literally (rule U, brackets), nothing is said: that gap is a known limit.
+    """
+    raw = quote.rstrip(_END_CLOSERS)
+    mark = raw[-1:] if raw[-1:] in (".", "?", "!") else ""
+    if not mark or raw.endswith(("...", "…", ". . .")):
+        return None
+    core = normalise_for_comparison(strip_bracket_alterations(raw[:-1])).rstrip(" .?!,;:")
+    tail = split_on_ellipsis(core)[-1].strip()
+    if len(tail.split()) < _END_MIN_WORDS:
+        return None
+    found: set[str] = set()
+    for text, _ in texts:
+        src = normalise_for_comparison(strip_bracket_alterations(text or ""))
+        at = src.find(tail)
+        while at != -1:
+            if _is_boundary(src, at) and _is_boundary(src, at + len(tail)):
+                found.add(_end_mark(src, at + len(tail)))
+            at = src.find(tail, at + 1)
+    if not found:
+        return None
+    if mark == "." and found <= {"?", "!"}:
+        had = "a question mark" if found == {"?"} else "an exclamation mark" if found == {"!"} \
+            else "a question or exclamation mark"
+        return f"the quotation ends in a period where the source has {had}"
+    if mark in "?!" and mark not in found:
+        name = "a question mark" if mark == "?" else "an exclamation mark"
+        return f"the quotation ends in {name} where the source does not"
+    return None
 
 
 #: The opinion a verified quotation was found in, in words. It says where the wording
@@ -1680,12 +2111,39 @@ def _u_note(changes, omit: int, header: list[str]) -> str:
     return _U_NOTE + " " + "; ".join(segs)
 
 
+#: Marks that change what a passage says, which the word tokens of rule U cannot see:
+#: a sign before a digit, a comparison, a percent, a currency, a section or paragraph
+#: mark. A hyphen between words is not one, so "well settled" for "well-settled"
+#: still clears.
+_U_SYMBOL_RE = re.compile(r"[<>≤≥=±%$€£§¶]|(?<![\w])[+\-](?=\d)")
+
+
+def _u_symbols(s: str) -> list[str]:
+    return _U_SYMBOL_RE.findall(s)
+
+
+def _u_source_span(prepared: str, spans, begin: int, end: int) -> str:
+    """The source text U aligned to words `begin`..`end`, with the marks that touch its
+    first and last word ("-5%")."""
+    lo, hi = spans[begin][0], spans[end - 1][1]
+    while lo > 0 and not prepared[lo - 1].isspace():
+        lo -= 1
+    while hi < len(prepared) and not prepared[hi].isspace():
+        hi += 1
+    return prepared[lo:hi]
+
+
 def _u_rule(raw: str, q: str, texts):
     """(NORMALISED, U-note, matched_in) when the C′ miss `q` differs from some text only
     by list words, punctuation, capitals or ellipses; else None. `raw` is the quotation
-    before C′ (for N and D)."""
+    before C′ (for N and D). A changed or dropped symbol (`_U_SYMBOL_RE`) is not
+    punctuation: "+5%" for "-5%" is not cleared."""
     frags = _u_frags(q)
     if not frags:
+        return None
+    parts = [p for p in split_on_ellipsis(normalise_for_comparison(strip_bracket_alterations(q)))
+             if _U_W.findall(p)]
+    if len(parts) != len(frags):
         return None
     if any(sum(1 for w in F if w not in _U_LIST) < MIN_UNBRACKETED_WORDS for F in frags):
         return None
@@ -1702,6 +2160,10 @@ def _u_rule(raw: str, q: str, texts):
         for k, F in enumerate(frags):
             r = _u_align(F, S, pos)
             if r is None or not r[0]:
+                ok = False
+                break
+            if len(spans) != len(S) or _u_symbols(parts[k]) != _u_symbols(
+                    _u_source_span(prepared, spans, r[3], r[2])):
                 ok = False
                 break
             # Rule A (scope 3): the source words between two fragments, in U's alignment.
@@ -1826,6 +2288,7 @@ def _m_normalise(s, m):
             o.append(c)
             om.append(k)
     s, m = "".join(o), om
+    s, m = _msub(s, m, SOFT_HYPHEN_BREAK_RE, _drop)
     s, m = _msub(s, m, _SOFT_HYPHEN_RE, _drop)
     s, m = _msub(s, m, _LINE_BREAK_HYPHEN_RE, _drop)
     s, m = _msub(s, m, _WS_RE, _space)
@@ -2020,6 +2483,9 @@ class QuoteIntegrityCheck(Check):
         # single post-pass once the document is fully read.
         verified_in_claim: dict[str, set[str]] = {}
         accusations: list[dict] = []
+        # Launch-scope misses (index, claim id, quotation). Tagged after the loop, once every
+        # citation in the claim has been tried: the order varies, and a miss can come first.
+        not_accused: list[tuple[int, str, str]] = []
 
         for claim in claims:
             # EVERY quotation in the claim. Checking `quoted_text` alone meant
@@ -2077,7 +2543,9 @@ class QuoteIntegrityCheck(Check):
                             )
                         )
                 continue
-            if not claim.cited_authorities:
+            # A quotation credited only to a short form is attributed: it goes on to the
+            # short-form path below, which checks it or says it was not checked.
+            if not claim.cited_authorities and not any(claim.quote_short_forms):
                 findings.append(
                     self._not_applicable(
                         "the passage contains a quotation but attributes it to no "
@@ -2095,7 +2563,9 @@ class QuoteIntegrityCheck(Check):
             # quotation's verdict stood for the whole claim. 23 of 879 citing claims on
             # 53 briefs.
             if unpaired_quote_marks(claim.text):
-                cite = claim.cited_authorities[0].citation
+                named = list(claim.cited_authorities) or list(claim.short_form_authorities)
+                cite = (named[0].citation if named
+                        else next(s for s in claim.quote_short_forms if s))
                 findings.append(
                     self._unverified(
                         f"the passage quotes {cite}, and a further quotation in it has "
@@ -2116,7 +2586,58 @@ class QuoteIntegrityCheck(Check):
                     )
                 )
 
-            for cited in claim.cited_authorities:
+            # 🔑 EACH QUOTATION AGAINST ITS OWN CITATION. Extraction binds every quotation
+            # to one citation (`extract.bind_quotations`). Trying each quotation against
+            # every citation of the sentence let a Twombly quotation read "confirmed in
+            # 556 U.S. 662" from Souter's dissent, when the splitter merged two sentences
+            # (Word run 2026-12-07). A claim with no binding (a caller's claim, or
+            # quotations bound in from the next sentence) keeps the old pairing.
+            # A binding that names no citation of the claim is no binding: that quotation is
+            # tried against every citation, so it can never go unchecked.
+            #
+            # 🔑 A QUOTATION CREDITED TO A SHORT FORM ("Anderson, 477 U.S. at 248") is tried
+            # against the full citation the short form refers to (`short_form_authorities`),
+            # and against no other. One whose short form refers to nothing is NOT CHECKED.
+            # Before, the short form was skipped, the quotation went to the next full
+            # citation, and Anderson's quotation read "confirmed" in Twombly (Word run
+            # 2026-12-08).
+            targets = list(claim.cited_authorities) + [
+                a for a in claim.short_form_authorities
+                if a.citation not in {c.citation for c in claim.cited_authorities}
+            ]
+            cited_names = {a.citation for a in targets}
+            shorts = (
+                list(claim.quote_short_forms)
+                if len(claim.quote_short_forms) == len(claim.quoted_texts)
+                else [None] * len(claim.quoted_texts)
+            )
+            bound = (
+                [(q, c if c in cited_names else None, s)
+                 for q, c, s in zip(claim.quoted_texts, claim.quote_citations, shorts, strict=True)]
+                if claim.quote_citations and checkable == list(claim.quoted_texts)
+                else None
+            )
+            for q, c, s in bound or []:
+                if s is not None and c is None:
+                    findings.append(
+                        self._unverified(
+                            f"The quotation is credited to the short form {s}, and no full "
+                            "citation earlier in the document has that volume and reporter "
+                            "with a first page at or before its pin cite, so it was not "
+                            "checked against any case.",
+                            claim_id=claim.claim_id,
+                            about_citation=None,
+                            summary=f"Quotation not checked: cited by short form ({s})",
+                            reached=False,
+                        )
+                    )
+            for cited in targets:
+                mine = (
+                    checkable if bound is None
+                    else [q for q, c, s in bound if c == cited.citation or (c is None and s is None)]
+                )
+                if not mine:
+                    continue
                 # 🔑 The caption is load-bearing: volume-page keys are
                 # many-to-one, and checking a quotation against the WRONG
                 # case's text manufactures a false "quotation not found".
@@ -2161,7 +2682,7 @@ class QuoteIntegrityCheck(Check):
                     (resolution.full_text or "", resolution.opinion_type)
                 ]
 
-                for quote in checkable:
+                for quote in mine:
                     tier, explanation, matched_in = _best_match(quote, texts)
                     closer_elsewhere = False
                     if tier in _VERIFIED_TIERS:
@@ -2188,6 +2709,7 @@ class QuoteIntegrityCheck(Check):
                     # would have taken.
                     if tier in _NOT_ACCUSED_TIERS and not self.accuse:
                         shown = quote if len(quote) <= 70 else quote[:67] + "…"
+                        not_accused.append((len(findings), claim.claim_id, quote))
                         findings.append(
                             Finding(
                                 check=self.check_class,
@@ -2210,7 +2732,7 @@ class QuoteIntegrityCheck(Check):
                                 f"The quotation attributed to {cited.citation} did "
                                 f"not match the retrieved text, but {absence_blocked}. "
                                 "This is NOT a finding that the quotation is absent "
-                                "— it is a finding that Beacon could not check it.",
+                                "— it is a finding that veriph.ai could not check it.",
                                 claim_id=claim.claim_id,
                                 about_citation=cited.citation,
                                 summary=(
@@ -2269,6 +2791,7 @@ class QuoteIntegrityCheck(Check):
                             }
                         )
 
+        _tag_sibling_verified_misses(findings, not_accused, verified_in_claim)
         self._apply_abstention_policy(findings, accusations, verified_in_claim)
 
         return self._result(
@@ -2327,7 +2850,7 @@ class QuoteIntegrityCheck(Check):
             replaced = findings[rec["index"]]
             findings[rec["index"]] = self._unverified(
                 f"The quotation attributed to {rec['citation']} did not match our "
-                f"stored text, and Beacon is NOT reporting it as a misquotation: "
+                f"stored text, and veriph.ai is NOT reporting it as a misquotation: "
                 f"{reason}. \u26a0 THIS IS AN ABSTENTION, NOT A CLEARANCE \u2014 the "
                 "quotation was not verified, and whether it is accurate is unknown.",
                 claim_id=rec["claim_id"],
@@ -2354,7 +2877,7 @@ class QuoteIntegrityCheck(Check):
         return (
             f" ⚠️ This case also appears in the corpus as {len(sibs)} other "
             "record(s) — often an amended or superseding opinion at a different "
-            "citation. The quotation was NOT checked against those, and Beacon "
+            "citation. The quotation was NOT checked against those, and veriph.ai "
             "cannot safely match across them. If the brief quotes the amended "
             "opinion, check that citation directly."
         )
@@ -2409,6 +2932,38 @@ class QuoteIntegrityCheck(Check):
                 claim_id=claim.claim_id,
                 about_citation=cited.citation,
                 summary=QUOTE_BRACKETED_SUMMARY.format(cite=cited.citation),
+                reached=True,
+            )
+
+        if tier is MatchTier.JOINED_ACROSS_LINE_BREAK:
+            # 🛑 Explicit: never VERIFIED, and never an accusation. The wording matched only
+            # with two source words read as one across a line break, which can reverse
+            # the source ("now" / "here" as "nowhere").
+            return self._unverified(
+                f"{explanation[:1].upper()}{explanation[1:]}. This is NOT a finding that the "
+                "quotation is inaccurate. Compare the joined word with the source.",
+                claim_id=claim.claim_id,
+                about_citation=cited.citation,
+                summary=(
+                    f"Quotation from {cited.citation} not verified "
+                    "(it matches only with two words joined across a line break)"
+                ),
+                reached=True,
+            )
+
+        if tier is MatchTier.END_MARK_CHANGED:
+            # 🛑 Explicit: never VERIFIED, and never an accusation. The words are in the
+            # source; the closing mark turns a question into a statement, or back.
+            return self._unverified(
+                f"{explanation[:1].upper()}{explanation[1:]}. Every quoted word was found. "
+                "This is NOT a finding that the quotation is inaccurate. Compare its closing "
+                "mark with the source.",
+                claim_id=claim.claim_id,
+                about_citation=cited.citation,
+                summary=(
+                    f"Quotation from {cited.citation} not verified "
+                    "(its closing mark differs from the source's question or exclamation mark)"
+                ),
                 reached=True,
             )
 
@@ -2552,7 +3107,7 @@ class QuoteIntegrityCheck(Check):
             claim_id=claim.claim_id,
             about_citation=cited.citation,
             determination=Determination.VERIFIED,
-            summary=f"Quotation confirmed in {cited.citation} ({tier})",
+            summary=f"Quotation confirmed in {cited.citation} ({tier_label(tier)})",
             # Name WHICH sub-opinion matched. A quotation confirmed in a dissent
             # is confirmed — and a reader deciding whether to rely on it needs to
             # know that, because "the case says X" and "a dissent says X" are

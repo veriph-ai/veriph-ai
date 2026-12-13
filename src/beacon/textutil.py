@@ -16,8 +16,15 @@ from html import unescape
 _TAG_RE = re.compile(r"<[^>]+>")
 _BLANKLINE_RE = re.compile(r"[ \t]*\n\s*\n\s*")
 
-#: A hyphen joining a word broken across a line: "inher-\nently".
-_LINE_BREAK_HYPHEN_RE = re.compile(r"(?<=\w)-[ \t]*\n[ \t]*(?=\w)")
+#: A hyphen joining a word broken across a line: "inher-\nently". The line may end in LF or
+#: CRLF: 1.1 confirmed "inher-" CR LF "ently", and leaving the CR out sent the site to the
+#: line-break join, so a correctly copied quotation read unverified. A lone CR is not a line end here.
+_LINE_BREAK_HYPHEN_RE = re.compile(r"(?<=\w)-[ \t]*\r?\n[ \t]*(?=\w)")
+#: A soft hyphen at a line end, with the line break after it. Slip opinions from CourtListener
+#: print "conclu\u00ad" + newline + "sory": dropping the soft hyphen alone left the newline,
+#: which became a space, and a correctly copied quotation read as not found (Iqbal at 678,
+#: Word run 2026-12-07). The pair is one join, not a hyphen and a separate break.
+SOFT_HYPHEN_BREAK_RE = re.compile("\u00ad[ \t]*\r?\n[ \t]*")
 _DROP_ELEMENTS_RE = re.compile(
     r"<(script|style|noscript|svg|nav|footer|header|form)[^>]*>.*?</\1>",
     flags=re.S | re.I,
@@ -67,7 +74,9 @@ def normalise_for_comparison(text: str) -> str:
     """
     text = unicodedata.normalize("NFKC", text)
     text = text.translate(_EQUIV_TABLE)
-    # Soft hyphens are pure typesetting and never part of a word.
+    # Soft hyphens are pure typesetting and never part of a word. One at a line end joins
+    # the word across the break; any other is dropped.
+    text = SOFT_HYPHEN_BREAK_RE.sub("", text)
     text = text.replace("\u00ad", "")
     # Rejoin words split across a line break. Printed opinions and PDFs hyphenate
     # constantly — "inher-\nently" — and a comparison that leaves the break in
@@ -109,7 +118,7 @@ def split_on_ellipsis(text: str) -> list[str]:
 #: lowercase run.
 _REJOIN_SITE_RE = re.compile(r"([A-Za-z]+)(-?)([ \t\xa0]*[\n\r\f\v\u2028\u2029\u0085]\s*)([a-z]+)")
 #: The part of `_LINE_BREAK_HYPHEN_RE` after its lookbehind: a site it already joins.
-_REJOIN_HANDLED_RE = re.compile(r"-[ \t]*\n[ \t]*")
+_REJOIN_HANDLED_RE = re.compile(r"-[ \t]*\r?\n[ \t]*")
 _REJOIN_K, _REJOIN_K_MIN, _REJOIN_WIN = 3, 3, 200
 
 
@@ -123,7 +132,7 @@ def _rejoin_letters(text: str) -> str:
 
 def rejoin_line_breaks(quote: str, source: str) -> str:
     """Join a source word split across a line break, only where the quotation
-    places that word, aligned (T′).
+    places that word, aligned (T′). The joins made are in `rejoin_line_breaks_sites`.
 
     🛑 A blind join is wrong. Joining every split whose two halves make a word the
     quotation contains rewrote "found in\nformal and informal policy" into
@@ -135,9 +144,19 @@ def rejoin_line_breaks(quote: str, source: str) -> str:
         words on each side (at least 3 in all) match the source's letters
         immediately left and right of the site.
     Everything else is left exactly as it was.
+
+    🛑 A join is a guess. "now\nhere" joins to "nowhere" when the quotation says
+    "nowhere", which reverses the source. A caller that certifies a match must ask
+    `rejoin_line_breaks_sites` which joins it made.
     """
+    return rejoin_line_breaks_sites(quote, source)[0]
+
+
+def rejoin_line_breaks_sites(quote: str, source: str) -> tuple[str, list[tuple[str, str]]]:
+    """`rejoin_line_breaks`, and the (left, right) halves of each join it made, in order."""
+    joins: list[tuple[str, str]] = []
     if not source:
-        return source
+        return source, joins
     nq = normalise_for_comparison(strip_bracket_alterations(quote))
     frags = [f for f in (re.findall(r"\w+", p) for p in split_on_ellipsis(nq)) if f]
 
@@ -164,13 +183,22 @@ def rejoin_line_breaks(quote: str, source: str) -> str:
             return m.group(0)
         if _whole_word_in(f"{left.lower()} {right.lower()}", nq):
             return m.group(0)
-        return left + right if aligned(m) else m.group(0)
+        if not aligned(m):
+            return m.group(0)
+        joins.append((left, right))
+        return left + right
 
-    return _REJOIN_SITE_RE.sub(rep, source)
+    return _REJOIN_SITE_RE.sub(rep, source), joins
 
+
+#: The longest curly quotation `quoted_spans` reads. Quote integrity and the
+#: attachment check see no quotation longer than this; quote integrity reports
+#: one it could not pair as NOT checked. Attribution alone reads longer ones,
+#: through `long_curly_quoted_spans`.
+_CURLY_SPAN_MAX = 600
 
 #: Typographic quotation marks are directional, so they pair unambiguously.
-_CURLY_QUOTE_RE = re.compile(r"“([^“”]{1,600})”", re.DOTALL)
+_CURLY_QUOTE_RE = re.compile(rf"“([^“”]{{1,{_CURLY_SPAN_MAX}}})”", re.DOTALL)
 
 #: A straight quotation mark is the same character opening and closing, so pairs
 #: are judged mark by mark in `quoted_spans`, never searched for. Searching for
@@ -273,6 +301,27 @@ def unpaired_quote_marks(text: str) -> int:
         inside.update((match.start(), match.end() - 1))
     curly = sum(1 for i, ch in enumerate(text) if ch in "“”" and i not in inside)
     return len(marks) - len(paired) + curly
+
+
+def long_curly_quoted_spans(text: str, max_chars: int) -> list[tuple[int, int, str]]:
+    """Curly quotations longer than `quoted_spans` reads, up to `max_chars` characters.
+
+    For attribution only. A press release can quote its speaker at more length than
+    a brief quotes a court, and a credit needs the span to anchor to. Quote integrity
+    and the attachment check do not call this: there a quotation this long stays
+    unread, and quote integrity says it was NOT checked.
+
+    Curly marks have a direction and the body holds neither mark, so two quotations
+    cannot weld into one. The body holds no blank line either: a long run between
+    marks in different paragraphs is more likely two stray marks than one quotation.
+    Returned as (start, end, inner text), in document order.
+    """
+    if max_chars <= _CURLY_SPAN_MAX:
+        return []
+    pattern = re.compile(
+        rf"“((?:(?!\n[ \t]*\n)[^“”]){{{_CURLY_SPAN_MAX + 1},{max_chars}}})”"
+    )
+    return [(m.start(), m.end(), m.group(1)) for m in pattern.finditer(text)]
 
 
 #: A quotation spanning a paragraph break is almost always a mis-pair rather
@@ -435,9 +484,53 @@ _STAMP_FIELD = r"""
 #: `detected: False, reason: "no CM/ECF stamp and no numbered gutter; returned
 #: unchanged"` — an affirmative clean bill on 415 documents that each carry
 #: stamps. A caller surfacing that report was told there was nothing to strip.
-_ECF_STAMP_RE = re.compile(
+_ECF_STAMP_REGEX = re.compile(
     r"(?xi)" + _STAMP_DOCKET + r"(?:\s+" + _STAMP_FIELD + r")+",
 )
+
+
+def _ecf_stamp_tree():
+    """`_ECF_STAMP_REGEX` as a pattern tree for `linearscan`, part for part.
+
+    The regex backtracks on a run of spaces after a field keyword ("Entry", then
+    1,600 spaces, then a letter took 12 s, growing about 8x per doubling), and it runs
+    on the whole brief, which the other side can write. The tree holds the same
+    pattern, case-insensitive throughout, and is matched in linear time."""
+    from beacon.linearscan import alt, char, lit, opt, plus, rep, seq, star
+
+    ws, d = char(r"\s"), char(r"\d")
+    marks = star(char(r"[:#]"))
+    docket = seq(
+        opt(seq(lit("USCA"), star(d), plus(ws))),
+        lit("Case"), star(ws), opt(char(r"[:#]")), star(ws), opt(seq(lit("No"), opt(lit(".")), star(ws))),
+        alt(
+            seq(opt(lit("#")), plus(d), lit(":"), plus(d), lit("-"), rep(char("[a-z]"), 1, 4), lit("-"),
+                plus(d), star(seq(lit("-"), rep(char("[A-Za-z]"), 1, 6)))),
+            seq(opt(lit("#")), rep(d, 2, 2), lit("-"), rep(d, 3, 6)),
+        ),
+    )
+    field = alt(
+        seq(lit("Doc"), opt(lit("ument")), opt(lit(".")), star(ws), marks, star(ws), opt(lit("#")), plus(d),
+            opt(seq(lit("-"), plus(d)))),
+        seq(lit("Page"), star(ws), lit("ID"), star(ws), marks, star(ws), plus(d)),
+        seq(lit("PageID"), star(ws), marks, star(ws), plus(d)),
+        seq(lit("Page"), star(ws), opt(char(r"[:#]")), star(ws), plus(d), opt(seq(plus(ws), lit("of"), plus(ws), plus(d)))),
+        seq(opt(seq(lit("Date"), plus(ws))), lit("Filed"), star(ws), opt(lit(":")), star(ws),
+            rep(d, 1, 2), lit("/"), rep(d, 1, 2), lit("/"), rep(d, 2, 4)),
+        seq(lit("Entry"), star(ws), opt(lit("ID")), star(ws), marks, star(ws), plus(d)),
+        seq(lit("DktEntry"), star(ws), marks, star(ws), plus(char(r"[\d.\-]"))),
+    )
+    return seq(docket, plus(seq(plus(ws), field)))
+
+
+def _ecf_stamp_scanner():
+    from beacon.linearscan import LinearScanner
+
+    return LinearScanner(_ecf_stamp_tree(), re.compile(r"(?:USCA\d*\s+)?Case", re.I))
+
+
+#: The stamp step uses `findall` and `sub` as it did with the regex.
+_ECF_STAMP_RE = _ecf_stamp_scanner()
 
 #: A gutter line: wide indent, then a 1–29 line number, then text. The captured
 #: indent width is what makes stripping safe — see `_gutter_column`.

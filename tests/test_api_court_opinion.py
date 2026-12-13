@@ -206,3 +206,71 @@ def test_doctor_prints_the_plain_line_with_no_token(tmp_path, monkeypatch, capsy
     line = next(x for x in out.splitlines() if "citation existence:" in x)
     assert "Lookups need a free CourtListener token: run veriph-ai token" in line
     assert "HTTPStatusError" not in out and "developer.mozilla" not in out
+
+
+# --- the decision year in API mode (decisions 2026-12-06, "green must work with API lookups") ----
+#
+# The year check reads D, the opinion's own Decided line. Before this, only the store path set it,
+# so every API-mode year read UNVERIFIED and no Word comment could be green.
+
+HEAD_2009 = "SUPREME COURT OF THE UNITED STATES\nArgued December 10, 2008\nDecided May 18, 2009\n\n"
+LEAD_DATED = HEAD_2009 + LEAD
+DISSENT_DATED = "Decided May 18, 2010\n\n" + DISSENT
+
+
+def _year_findings(tmp_path, cited_year, opinions):
+    from beacon.checks.base import CheckContext
+    from beacon.checks.citation_date import CitationDateCheck
+    from beacon.provenance import AuditLog
+    from beacon.schema import Authority, Claim, MatterContext
+
+    src, _ = _source(tmp_path, opinions=opinions)
+    claim = Claim(claim_id="c1", text="x",
+                  cited_authorities=[Authority(citation=CITE, case_name="Ashcroft v. Iqbal", year=cited_year)])
+    ctx = CheckContext(ground_truth=src, verifier=None, audit=AuditLog(tmp_path / "a.jsonl"),
+                       correlation_id="x", context=MatterContext(), content_digest="d")
+    found = [f for f in asyncio.run(CitationDateCheck().run([claim], ctx)).findings if f.about_citation == CITE]
+    assert len(found) == 1, found
+    return found[0]
+
+
+def test_api_mode_reads_the_decided_line_of_the_court_opinion(tmp_path):
+    src, _ = _source(tmp_path, opinions={**OPINIONS, 2: ("020lead", LEAD_DATED)})
+    r = asyncio.run(src.resolve(CITE, need_text=True))
+    assert r.opinion_type == "020lead" and (r.decided_year, r.decided_line) == (2009, "read")
+
+
+def test_api_mode_year_that_matches_the_decided_line_is_verified(tmp_path):
+    from beacon.schema import Determination
+    f = _year_findings(tmp_path, 2009, {**OPINIONS, 2: ("020lead", LEAD_DATED)})
+    assert f.determination is Determination.VERIFIED, (f.determination, f.summary)
+
+
+def test_api_mode_year_that_differs_from_the_decided_line_is_flagged(tmp_path):
+    from beacon.schema import Determination
+    f = _year_findings(tmp_path, 2008, {**OPINIONS, 2: ("020lead", LEAD_DATED)})
+    assert f.determination is Determination.FLAGGED, (f.determination, f.summary)
+
+
+def test_api_mode_with_no_decided_line_stays_unverified(tmp_path):
+    from beacon.schema import Determination
+    f = _year_findings(tmp_path, 2009, OPINIONS)  # LEAD has no Decided line
+    assert f.determination is Determination.UNVERIFIED, (f.determination, f.summary)
+
+
+def test_a_dissents_decided_line_is_never_read_for_the_year(tmp_path):
+    """The dissent is listed first and dated 2010; the court's opinion has no Decided line."""
+    from beacon.schema import Determination
+    src, _ = _source(tmp_path, opinions={**OPINIONS, 1: ("040dissent", DISSENT_DATED)})
+    r = asyncio.run(src.resolve(CITE, need_text=True))
+    assert r.opinion_type == "020lead" and r.decided_year is None
+    f = _year_findings(tmp_path / "b", 2010, {**OPINIONS, 1: ("040dissent", DISSENT_DATED)})
+    assert f.determination is not Determination.VERIFIED, (f.determination, f.summary)
+
+
+def test_no_court_opinion_kept_text_is_not_read_for_the_year(tmp_path):
+    """None of the listed opinions is the court's: the first text is kept, its year is not read."""
+    src, _ = _source(tmp_path, order=(1, 3), opinions={**OPINIONS, 1: ("040dissent", DISSENT_DATED)})
+    r = asyncio.run(src.resolve(CITE, need_text=True))
+    assert r.opinion_type == "040dissent" and r.decided_year is None and r.decided_line is None
+

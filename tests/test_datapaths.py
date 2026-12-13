@@ -7,8 +7,8 @@ import pytest
 
 from beacon import datapaths
 
-UNSET = ("$BEACON_DATA_ROOT is not set; set it to the folder that holds Beacon's local data")
-EMPTY = ("$BEACON_DATA_ROOT is set but empty; set it to the folder that holds Beacon's local data")
+UNSET = ("$BEACON_DATA_ROOT is not set; set it to the folder that holds veriph.ai's local data")
+EMPTY = ("$BEACON_DATA_ROOT is set but empty; set it to the folder that holds veriph.ai's local data")
 
 
 def test_unset_raises_naming_the_variable(monkeypatch):

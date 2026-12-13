@@ -317,7 +317,7 @@ def test_doctor_names_the_openai_key_and_model_when_one_is_unset(monkeypatch, tm
     assert asyncio.run(cli.doctor()) == 1
     out = capsys.readouterr().out
     assert f"{KEY_ENV} is your OpenAI API key, from your own OpenAI account." in out
-    assert "Beacon's own" not in out  # the tool supplies no key
+    assert "veriph.ai's own" not in out  # the tool supplies no key
     assert f"{MODEL_ENV} names the model; it has no default." in out
     assert "its adverse-authority findings read UNVERIFIED" in out
     assert "sk-ant-" not in out  # not the Anthropic help

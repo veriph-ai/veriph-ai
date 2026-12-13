@@ -32,7 +32,7 @@ FROZEN_TITLES = {
     "get_record": "Retrieve a verification record by id",
     "get_verification_audit": "Retrieve the audit trail for a verification",
     "list_grounding_sources": "List the grounding sources the layer can be pointed at",
-    "lookup_citations": "Look up citation keys in Beacon's corpus (no opinion text)",
+    "lookup_citations": "Look up citation keys in veriph.ai's corpus (no opinion text)",
     "verify": "Verify a work product against a declared grounding source",
     "verify_adverse_authority": "Find controlling adverse authority the draft failed to cite",
     "verify_citations": "Verify that citations exist",
@@ -303,10 +303,10 @@ FROZEN_SCHEMAS = {
 }
 
 FROZEN_INSTRUCTIONS = (
-    "Beacon independently verifies AI-generated legal work product before it is filed.\n"
+    "veriph.ai independently verifies AI-generated legal work product before it is filed.\n"
     "\n"
     "Call it as a gate: draft with whatever model you like, then verify before the\n"
-    "output becomes a filing, a production, or a record. Beacon does not draft, does\n"
+    "output becomes a filing, a production, or a record. veriph.ai does not draft, does\n"
     "not research, and does not tell you what to argue.\n"
     "\n"
     "What it is good for: catching a citation that does not exist, and controlling\n"
@@ -315,9 +315,9 @@ FROZEN_INSTRUCTIONS = (
     "is listed in checks_not_run.\n"
     "\n"
     "Read verdicts literally. `blocked` means something must be fixed before filing.\n"
-    "`warning` frequently means Beacon could not verify something — an unverified\n"
+    "`warning` frequently means veriph.ai could not verify something — an unverified\n"
     "claim is not a passed claim. `ready_for_review` means the run completed and found\n"
-    "nothing wrong in what it checks, and some checks did not run. Beacon never\n"
+    "nothing wrong in what it checks, and some checks did not run. veriph.ai never\n"
     "asserts that a document is correct; it reports what it checked, against what,\n"
     "and what it found.\n"
 )

@@ -49,14 +49,20 @@ row for that day at all, because throttled requests are not counted by the serve
   can read at all** — not here, not by the caller. The ledger governs the TOTAL
   across both paths; the path choice is a minor preference.*
 
-⚠️ **PACKAGING REQUIRED: there is NO default ledger path.** **Every session that shares this
-credential must set `$BEACON_CL_LEDGER` to the same absolute file, so one ledger governs the shared
-window.** *An unset value stops the run with an error rather than starting a second ledger — a
-per-install default would split the window silently, which is exactly the blindness above.*
+**The ledger's path (ruled 2026-12-07).** `$BEACON_CL_LEDGER` names it, as an absolute path; a
+relative one is refused. Unset, the ledger is `courtlistener-ledger.json` in the veriph-ai settings
+folder (`user_settings.settings_dir()`), created owner-only. **Limit: the ledger sees only this
+machine.** Two machines that use one token keep two ledgers, and neither sees the other's requests;
+every process on one machine that uses the same path shares one count.
 
-🛑 **`CourtListenerSource` does NOT yet route through this module** *(2026-09-02)*. *Its own limiter
-spaces at 1.1s with no hourly or daily ledger and would exhaust this credential's day in ~5½ minutes;
-nothing runs on that path, and wiring it is the next change, not this one.*
+**The envelope (ruled 2026-12-07).** `$BEACON_CL_TIER` is `tier1` (the default) or `free`; any
+other value is a refused configuration. `free` lowers the envelope to FREE. The tier-doubt fallback
+still drops to FREE, and nothing raises the envelope above the setting.
+
+**`CourtListenerSource` routes through this module** (since 2026-12-08): the client it builds for
+itself sends through `_LedgerTransport`, which takes a slot through `account()` for every HTTP request
+that leaves, retries included, and writes a 429's `Retry-After` to the ledger through
+`record_server_wait()`. An injected client, a local-store answer and a cached opinion take none.
 """
 
 from __future__ import annotations
@@ -71,15 +77,19 @@ import urllib.request
 
 from beacon import netpolicy
 from beacon.file_lock import exclusive, replace_with_retry
-from beacon.private_files import keep_mode, open_private
+from beacon.private_files import keep_mode, make_dirs, open_private
 
 #: A `Retry-After` at or below this is the per-minute boundary, not a window.
 #: Measured 2026-09-02: boundary refusals carried 1s; an exhausted daily window
 #: carried 9,610s.
 BOUNDARY_RETRY_AFTER = 5.0
 
-#: One ledger for the credential, named by `$BEACON_CL_LEDGER`. There is no default path — see the
-#: packaging note above. An unset value stops the run rather than starting a second ledger.
+#: The ledger named by `$BEACON_CL_LEDGER` when this module was imported. Unset, `_ledger_path`
+#: reads the variable again at each call and then falls back to the settings-folder default, so
+#: a process that sets it later, or a test that moves the settings folder, is followed.
+LEDGER_ENV = "BEACON_CL_LEDGER"
+LEDGER_FILE = "courtlistener-ledger.json"
+TIER_ENV = "BEACON_CL_TIER"
 LEDGER = os.environ.get("BEACON_CL_LEDGER", "")
 #: 🔴 DERIVED FROM `LEDGER`, NEVER SET INDEPENDENTLY — a hazard found on
 #: switching over, 2026-09-02, and it had defeated the very fix it belongs to.
@@ -117,42 +127,92 @@ TIER1 = {"spacing": 6.6, "hourly": 75, "daily": 300}
 FREE = {"spacing": 12.5, "hourly": 50, "daily": 125}
 HOUR, DAY = 3600, 86400
 RESUME_SLOTS = 10  # on a full daily window, wait until this many slots age out
+#: The values `$BEACON_CL_TIER` accepts, and the envelope each gives. Unset means tier1.
+TIERS = {"tier1": TIER1, "free": FREE}
+DEFAULT_TIER = "tier1"
 
 
-_LEDGER_UNSET = ("$BEACON_CL_LEDGER is not set; set it to the one ledger file every user of this "
-                 "credential shares")
+class QuotaSettingInvalid(netpolicy.NetworkSettingInvalid):
+    """`$BEACON_CL_LEDGER` or `$BEACON_CL_TIER` holds a value this module refuses. A subclass of
+    the invalid BEACON_NETWORK error, so every place that stops a run for that setting stops it
+    for these, with one line, before anything is sent."""
+
+
 _LEDGER_RELATIVE = ("$BEACON_CL_LEDGER is not an absolute path; set it to the one ledger file every "
                     "user of this credential shares")
 
 
-def _ledger_path() -> str:
-    """The ledger's path, read from the module's `LEDGER` at each call. No default: a relative
-    path would name a different file in each working folder."""
-    path = LEDGER
+def tier_setting() -> tuple[str, str]:
+    """The tier name and where it came from: "default" or "environment". Read at every call.
+    Case-sensitive, nothing stripped: any value but `tier1` or `free` raises."""
+    raw = os.environ.get(TIER_ENV)
+    if raw is None:
+        return DEFAULT_TIER, "default"
+    if raw in TIERS:
+        return raw, "environment"
+    raise QuotaSettingInvalid(
+        f'{TIER_ENV} must be "tier1" or "free" (unset means {DEFAULT_TIER}); got {raw!r}'
+    )
+
+
+def default_ledger_path() -> str:
+    """The ledger when `$BEACON_CL_LEDGER` is unset: in the veriph-ai settings folder."""
+    from beacon.user_settings import settings_dir
+
+    return str(settings_dir() / LEDGER_FILE)
+
+
+def ledger_setting() -> tuple[str, str]:
+    """The ledger's path and where it came from: "environment" or "default". Read at every
+    call. A relative path raises: it would name a different file in each working folder."""
+    path = LEDGER or os.environ.get(LEDGER_ENV, "")
     if not path:
-        raise ValueError(_LEDGER_UNSET)
+        return default_ledger_path(), "default"
     if not os.path.isabs(path):
-        raise ValueError(_LEDGER_RELATIVE)
-    return path
+        raise QuotaSettingInvalid(_LEDGER_RELATIVE)
+    return path, "environment"
+
+
+def _ledger_path() -> str:
+    return ledger_setting()[0]
 
 
 def _lock_path() -> str:
-    """The lock's path, read from the module's `LEDGER_LOCK` at each call."""
+    """The lock's path: the module's `LEDGER_LOCK` when it was set with the ledger, else the
+    ledger's path plus `.lock`. Never set apart from the ledger."""
     path = LEDGER_LOCK
     if path == ".lock":
-        raise ValueError(_LEDGER_UNSET)
+        return _ledger_path() + ".lock"
     if not os.path.isabs(path):
-        raise ValueError(_LEDGER_RELATIVE)
+        raise QuotaSettingInvalid(_LEDGER_RELATIVE)
     return path
+
+
+def _ensure_folder(path: str) -> None:
+    """Create the ledger's folder owner-only when it is missing. The default folder is made as
+    `veriph-ai token` makes it (user_settings), so on Windows it gets the same one-user DACL."""
+    folder = os.path.dirname(path)
+    if os.path.isdir(folder):
+        return
+    if path == default_ledger_path():
+        from pathlib import Path
+
+        from beacon.user_settings import _private_dir
+
+        _private_dir(Path(folder))
+    else:
+        make_dirs(folder)
 
 
 @contextlib.contextmanager
 def _ledger_lock():
     """Exclusive across PROCESSES. Released by the OS if a holder dies, so a
     crash cannot wedge the credential."""
-    # The path is checked first, so an unset or relative ledger makes no file.
+    # The path is checked first, so a relative ledger makes no file.
     # `exclusive` makes the lock file 0600 when it is new; an existing one keeps its mode.
-    with exclusive(_lock_path()):
+    lock = _lock_path()
+    _ensure_folder(lock)
+    with exclusive(lock):
         yield
 
 
@@ -165,9 +225,14 @@ class QuotaStop(Exception):
     `Retry-After`.
     """
 
-    def __init__(self, msg: str, retry_in: float | None = None):
+    def __init__(self, msg: str, retry_in: float | None = None, *, kind: str | None = None,
+                 used: int | None = None, cap: int | None = None):
         super().__init__(msg)
         self.retry_in = retry_in
+        #: "hour", "day", "server" (a Retry-After in force), "soft" or None.
+        self.kind = kind
+        self.used = used
+        self.cap = cap
 
 
 def _token() -> str:
@@ -245,7 +310,10 @@ def _save(led: dict) -> None:
 
 
 def _limits(led: dict) -> dict:
-    return FREE if led["fallback"] else TIER1
+    """The envelope in force: the tier-doubt fallback, then the setting. Never above the setting."""
+    if led["fallback"]:
+        return FREE
+    return TIERS[tier_setting()[0]]
 
 
 def requests_today() -> int:
@@ -290,20 +358,21 @@ def account(soft_budget: int | None = None) -> dict:
         hist = led["history"]
         if led["server_window_opens_at"] > now:
             raise QuotaStop("server Retry-After in force",
-                            retry_in=led["server_window_opens_at"] - now + 2)
+                            retry_in=led["server_window_opens_at"] - now + 2, kind="server")
         if soft_budget is not None and led["requests"] >= soft_budget:
-            raise QuotaStop(f"soft budget reached ({led['requests']} today)")
+            raise QuotaStop(f"soft budget reached ({led['requests']} today)", kind="soft")
         if len(hist) >= lim["daily"]:
             k = min(RESUME_SLOTS, len(hist)) - 1
             wait = DAY - (now - hist[k]) + 2
             raise QuotaStop(f"rolling-day ceiling {lim['daily']} reached — "
                             f"{RESUME_SLOTS} slots free in ~{int(wait)}s",
-                            retry_in=max(5.0, wait))
+                            retry_in=max(5.0, wait), kind="day", used=len(hist), cap=lim["daily"])
         recent = [t for t in hist if now - t < HOUR]
         if len(recent) >= lim["hourly"]:
             wait = HOUR + 10 - (now - recent[0])
             raise QuotaStop(f"rolling-hour ceiling {lim['hourly']} reached — "
-                            f"retryable in ~{int(wait)}s", retry_in=max(5.0, wait))
+                            f"retryable in ~{int(wait)}s", retry_in=max(5.0, wait),
+                            kind="hour", used=len(recent), cap=lim["hourly"])
         last = hist[-1] if hist else 0.0
         gap = lim["spacing"] - (time.time() - last)
         if gap > 0:
@@ -323,6 +392,50 @@ def account(soft_budget: int | None = None) -> dict:
         led.setdefault("daily", {})[day] = led.get("daily", {}).get(day, 0) + 1
         _save(led)
         return {"hour": len(recent) + 1, "day": len(led["history"])}
+
+
+def record_server_wait(seconds: float, url: str = "") -> None:
+    """Record a 429 that CourtListenerSource received, as `_accounted` records the quota tool's:
+    the same discrimination (`_classify_429`), so a boundary wait never counts toward tier
+    doubt, and a third short wait inside an hour engages the fallback. Every process on this
+    ledger then waits for it. A later wait already recorded is kept."""
+    with _ledger_lock():
+        led = _load()
+        before = led["server_window_opens_at"]
+        led["last_429"] = {"at": time.time(), "retry_after": seconds, "url": url,
+                           "retry_after_source": "header", "via": "CourtListenerSource"}
+        _classify_429(led, seconds)
+        led["server_window_opens_at"] = max(before, led["server_window_opens_at"])
+        _save(led)
+
+
+def stop_text(exc: QuotaStop) -> str:
+    """The served words for a stop (netpolicy W-S1a and W-S1b)."""
+    import math
+
+    minutes = max(1, math.ceil((exc.retry_in or 0) / 60))
+    if exc.kind in ("hour", "day"):
+        window = "the last hour" if exc.kind == "hour" else "the last 24 hours"
+        return netpolicy.QUOTA_STOP.format(window=window, used=exc.used, cap=exc.cap, minutes=minutes)
+    return netpolicy.QUOTA_STOP_WAIT.format(minutes=minutes)
+
+
+def status() -> dict:
+    """What doctor prints: the ledger, its source, the envelope and the requests seen. Takes no
+    slot and creates no file: a missing ledger reads as no requests, and the lock is taken only
+    when its file already exists."""
+    path, source = ledger_setting()
+    tier, tier_source = tier_setting()
+    led = {"history": [], "fallback": False}
+    if os.path.exists(path):
+        lock = _lock_path()
+        guard = exclusive(lock) if os.path.exists(lock) else contextlib.nullcontext()
+        with guard:
+            led = _load()
+    now = time.time()
+    return {"path": path, "source": source, "tier": tier, "tier_source": tier_source,
+            "fallback": bool(led["fallback"]), "limits": _limits(led),
+            "day": len(led["history"]), "hour": len([t for t in led["history"] if now - t < HOUR])}
 
 
 #: Body keys a throttled 429 may carry. The endpoint's documentation spells it
@@ -352,6 +465,51 @@ def _wait_from_body(exc: urllib.error.HTTPError) -> tuple[float | None, str | No
         except ValueError:
             return None, None
     return None, None
+
+
+def _classify_429(led: dict, retry_after: float | None) -> tuple[str, float | None, bool]:
+    """Record one 429 in the ledger `led` (loaded, under the lock) and say what it was.
+
+    Returns the stop message, the retry delay, and whether this 429 engaged the tier-doubt
+    fallback. The caller saves the ledger. One copy, shared by the quota tool's `_accounted`
+    and by CourtListenerSource's counted transport (`record_server_wait`), so the
+    Retry-After discrimination below cannot drift between them.
+    """
+    if retry_after is not None and retry_after <= BOUNDARY_RETRY_AFTER:
+        # 🔑 THE SERVER SENDS THE FIELD THAT DISCRIMINATES. A
+        # `Retry-After` of a second or two means "you are a second
+        # early" — a per-minute boundary we are riding. An exhausted
+        # window returns thousands (9,610s, measured 2026-09-02). This
+        # is OURS to fix by spacing, and it must never accumulate
+        # toward doubt about the tier.
+        boundary = [t for t in led.get("boundary_collisions", [])
+                    if time.time() - t < HOUR]
+        boundary.append(time.time())
+        led["boundary_collisions"] = boundary
+        led["server_window_opens_at"] = time.time() + retry_after
+        return (f"429 (Retry-After {retry_after:g}s) — per-minute "
+                f"boundary, {len(boundary)} in the last hour; widen the "
+                "spacing rather than doubting the tier", retry_after + 2, False)
+    if retry_after is not None and retry_after <= 60:
+        # A short Retry-After while OUR ledger is under every cap does
+        # not mean the tier is wrong: the credential is shared and this
+        # ledger sees only its own requests. Three inside an hour is
+        # tier doubt; one is somebody else's request.
+        collisions = [t for t in led.get("shared_window_collisions", [])
+                      if time.time() - t < HOUR]
+        collisions.append(time.time())
+        led["shared_window_collisions"] = collisions
+        led["server_window_opens_at"] = time.time() + retry_after
+        engaged = len(collisions) >= 3 and not led["fallback"]
+        if engaged:
+            led["fallback"] = True
+        return (f"429 (Retry-After {int(retry_after)}s) — shared-window "
+                f"collision {len(collisions)} in the last hour", retry_after + 2, engaged)
+    if retry_after is None:
+        return "429 with no Retry-After", None, False
+    led["server_window_opens_at"] = time.time() + retry_after
+    return (f"429: server window opens in {int(retry_after)}s "
+            f"(ledger saw {len(led['history'])} in 24h)", retry_after + 2, False)
 
 
 def _accounted(req: urllib.request.Request, url: str, seen: dict) -> dict:
@@ -403,50 +561,15 @@ def _accounted(req: urllib.request.Request, url: str, seen: dict) -> dict:
                                "method": req.get_method(),
                                "ledger_24h": len(led["history"]), "ledger_hour": seen["hour"],
                                "ledger_seen_at_slot": seen}
-            if retry_after is not None and retry_after <= BOUNDARY_RETRY_AFTER:
-                # 🔑 THE SERVER SENDS THE FIELD THAT DISCRIMINATES. A
-                # `Retry-After` of a second or two means "you are a second
-                # early" — a per-minute boundary we are riding. An exhausted
-                # window returns thousands (9,610s, measured 2026-09-02). This
-                # is OURS to fix by spacing, and it must never accumulate
-                # toward doubt about the tier.
-                boundary = [t for t in led.get("boundary_collisions", [])
-                            if time.time() - t < HOUR]
-                boundary.append(time.time())
-                led["boundary_collisions"] = boundary
-                led["server_window_opens_at"] = time.time() + retry_after
-                _save(led)
-                raise QuotaStop(f"429 (Retry-After {retry_after:g}s) — per-minute "
-                                f"boundary, {len(boundary)} in the last hour; widen the "
-                                "spacing rather than doubting the tier",
-                                retry_in=retry_after + 2) from exc
-            if retry_after is not None and retry_after <= 60:
-                # A short Retry-After while OUR ledger is under every cap does
-                # not mean the tier is wrong: the credential is shared and this
-                # ledger sees only its own requests. Three inside an hour is
-                # tier doubt; one is somebody else's request.
-                collisions = [t for t in led.get("shared_window_collisions", [])
-                              if time.time() - t < HOUR]
-                collisions.append(time.time())
-                led["shared_window_collisions"] = collisions
-                led["server_window_opens_at"] = time.time() + retry_after
-                if len(collisions) >= 3 and not led["fallback"]:
-                    led["fallback"] = True
-                    print("Third short Retry-After inside an hour while under every cap — "
-                          "tier may not be as assumed; FALLING BACK to the free envelope. "
-                          "Report this.", flush=True)
-                _save(led)
-                raise QuotaStop(f"429 (Retry-After {int(retry_after)}s) — shared-window "
-                                f"collision {len(collisions)} in the last hour",
-                                retry_in=retry_after + 2) from exc
-            if retry_after is None:
-                _save(led)
-                raise QuotaStop("429 with no Retry-After") from exc
-            led["server_window_opens_at"] = time.time() + retry_after
+            msg, retry_in, engaged = _classify_429(led, retry_after)
+            if engaged:
+                print("Third short Retry-After inside an hour while under every cap — "
+                      "tier may not be as assumed; FALLING BACK to the free envelope. "
+                      "Report this.", flush=True)
             _save(led)
-            day_seen = len(led["history"])
-        raise QuotaStop(f"429: server window opens in {int(retry_after)}s "
-                        f"(ledger saw {day_seen} in 24h)", retry_in=retry_after + 2) from exc
+        if retry_in is None:
+            raise QuotaStop(msg) from exc
+        raise QuotaStop(msg, retry_in=retry_in) from exc
 
 
 

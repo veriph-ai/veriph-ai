@@ -109,7 +109,7 @@ def test_8_is_still_the_codes_own_number():
 def test_the_sentence_stops_at_citations():
     assert SKELETON_REDERIVATION_STABLE == (
         "**Re-derivation:** citation extraction in this run is order-independent: it does not depend on the "
-        "interpreter's hash seed, so re-running Beacon at this commit against this corpus snapshot extracts the same "
+        "interpreter's hash seed, so re-running the same software at this commit against this corpus snapshot extracts the same "
         "citations. Findings can still differ when a model or a live search was used."
     )
     assert SKELETON_REDERIVATION_SEED_DEPENDENT == (

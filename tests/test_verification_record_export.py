@@ -287,7 +287,7 @@ def _authored_fragments(rendered: str, findings) -> list[str]:
             SKELETON_REDERIVATION_STABLE, SKELETON_REDERIVATION_SEED_DEPENDENT,
             SKELETON_PROCEDURE, REFERENCE_VERIFIER, FORMAT_VERSION, COVERAGE,
             re.sub(r"[*`>#]", "", COVERAGE),
-            "BEACON VERIFICATION RECORD", "Record ID", "Produced", "Format",
+            "VERIFICATION RECORD", "Record ID", "Produced", "Format",
             "Document verified", "Filing", "Case", "Document digest",
             "Forum stated for binding-authority analysis", "Verified against",
             "corpus snapshot", "Coverage statement",

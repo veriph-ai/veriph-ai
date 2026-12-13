@@ -25,15 +25,15 @@ CITE = "912 F.2d 345"
 A1 = f"Quotation from {CITE} not verified (an ellipsis leaves out a negation)"
 A2_FIRST = ("Every fragment of the elided quotation appears in the source, in order, but wherever "
             "they are placed, the source text an ellipsis leaves out holds a negation ({word!r}).")
-A2_REST = (" Leaving out a negation can reverse what the court said, so Beacon does not verify the "
+A2_REST = (" Leaving out a negation can reverse what the court said, so veriph.ai does not verify the "
            "quotation. This is NOT a finding that the quotation is inaccurate. Read the omitted text.")
 B1 = f"Quotation from {CITE} not verified (a bracket changes or adds words)"
-B2 = ("A bracketed change can alter what the court said, and Beacon does not judge meaning, so "
+B2 = ("A bracketed change can alter what the court said, and veriph.ai does not judge meaning, so "
       "the quotation is not verified. This is NOT a finding that the quotation is inaccurate. "
       "Compare the bracketed words with the source.")
 C1 = f"Quotation from {CITE} not verified (found only in a dissent)"
 C2 = ("The wording was found only in a dissent, not in the opinion of the court. A dissent is "
-      "not the holding, so Beacon does not verify the quotation as the court's. This is NOT a "
+      "not the holding, so veriph.ai does not verify the quotation as the court's. This is NOT a "
       "finding that the quotation is inaccurate. If the brief quotes the dissent and says so, "
       "the wording matched.")
 

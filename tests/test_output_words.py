@@ -173,7 +173,7 @@ def test_an_unknown_type_is_said_to_be_unknown(typed):
 D, L, C = "040dissent", "020lead", "030concurrence"
 #: Scope 3, Rule C (W-C1, W-C2), and the marker for a row that only a dissent holds.
 SCOPE3_C1 = 'Quotation from 912 F.2d 345 not verified (found only in a dissent)'
-SCOPE3_C2 = "The wording was found only in a dissent, not in the opinion of the court. A dissent is not the holding, so Beacon does not verify the quotation as the court's. This is NOT a finding that the quotation is inaccurate. If the brief quotes the dissent and says so, the wording matched."
+SCOPE3_C2 = "The wording was found only in a dissent, not in the opinion of the court. A dissent is not the holding, so veriph.ai does not verify the quotation as the court's. This is NOT a finding that the quotation is inaccurate. If the brief quotes the dissent and says so, the wording matched."
 SCOPE3_DISSENT_ONLY = "found only in a dissent"
 #: Found by rule U only: an article more than the quotation, and a comma.
 U_ONLY = HOLDS.replace("the granite bridge", "granite bridge,")

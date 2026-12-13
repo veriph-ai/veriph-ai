@@ -4,7 +4,7 @@
 had no parenthetical and another case's citation followed within 60
 characters, it took that case's year. On the eyecite path, eyecite's own year
 was the fallback, and eyecite walks to the next parenthetical too. Two false
-date flags on the development set came from this (beacon-roadmap, 2026-12-02).
+date flags on the development set came from this (measured 2026-12-02).
 
 The year window now stops where the next citation of ANOTHER case starts. A
 parallel citation of the same case (separated only by commas, pin cites and

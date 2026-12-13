@@ -84,9 +84,9 @@ COVERAGE: tuple[CoverageClaim, ...] = (
         subject="Subsequent history (whether a case is still good law)",
         status=CoverageStatus.NOT_CHECKED,
         statement=(
-            "Beacon performs no citator function. It does not determine whether a "
+            "veriph.ai performs no citator function. It does not determine whether a "
             "cited decision has been reversed, overruled, abrogated, superseded, "
-            "vacated, or limited. A Beacon result is consistent with every cited "
+            "vacated, or limited. A veriph.ai result is consistent with every cited "
             "case being good law and with none of them being."
         ),
         pinned_by="tests/test_currency_coverage_statement.py::test_the_treatment_detector_stays_unwired",
@@ -95,7 +95,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
         subject="Markdown emphasis markers in the input text",
         status=CoverageStatus.NOT_CHECKED,
         statement=(
-            "Beacon's extractor expects plain text. It does not strip markdown "
+            "veriph.ai's extractor expects plain text. It does not strip markdown "
             "emphasis markers (*italic*, _underscore_) before locating citations, "
             "and a case name wrapped in them is read from the first letter AFTER "
             "the marker — which loses the leading party. Measured 2026-09-01 on "
@@ -116,7 +116,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "period as the end of a sentence, so a party such as 'West Virginia "
             "University Hosp.' arrived as 'Hosp.' and 'Burge v. Fid. Bond & "
             "Mortg. Co.' was severed at 'Fid.'. The second evaluation label set (2026-09-02) measured "
-            "this as ~110 of 277 name false flags. Since 2026-09-02 Beacon "
+            "this as ~110 of 277 name false flags. Since 2026-09-02 veriph.ai "
             "REPAIRS it: the sentence splitter no longer cuts at a capitalized "
             "case-name abbreviation or a vowel-less stem, and a party that "
             "begins with an abbreviation is read back from the text before the "
@@ -140,7 +140,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "A citation that follows a named citation in the previous sentence "
             "— 'Roe v. Wade, 410 U.S. 113 (1973). Compare 505 U.S. 833 (1992).' "
             "— can be read by the citation parser as carrying the earlier "
-            "case's name, whether or not it carries one of its own, and Beacon's caption "
+            "case's name, whether or not it carries one of its own, and veriph.ai's caption "
             "comparison would then report a mismatch against a brief that cited "
             "correctly. Reproduced on a fixture 2026-09-01; measured at 0 of 799 "
             "named citations on the evaluation corpus with a controlled "
@@ -154,7 +154,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
         subject="Citation dates",
         status=CoverageStatus.PARTIAL,
         statement=(
-            "Since 2026-09-02 Beacon compares the year a brief attaches to a "
+            "Since 2026-09-02 veriph.ai compares the year a brief attaches to a "
             "citation with three record sources, read the same way as the "
             "evaluation answer key: the opinion's own Decided/Filed line (D), "
             "CourtListener's date_filed (F), and the year in the cluster's own "
@@ -176,7 +176,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
         subject="A year the citation cannot have",
         status=CoverageStatus.PARTIAL,
         statement=(
-            "Since 2026-09-03, before any lookup, Beacon rejects two years no "
+            "Since 2026-09-03, before any lookup, veriph.ai rejects two years no "
             "record is needed to refute: one later than the present, and one "
             "earlier than the reporter series began (with a year of slack, since "
             "volume 1 often binds opinions decided just before the series did). "
@@ -187,7 +187,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "impossible year (`61 F. Supp. 3d 740` to 2004, a series that began in "
             "2014; `46 F.2d 84` to 1912, which began in 1924). A check that reads "
             "the record cannot catch the record. "
-            "THE FINDING IS ABOUT THE TEXT, NOT ABOUT THE FILER: Beacon is handed "
+            "THE FINDING IS ABOUT THE TEXT, NOT ABOUT THE FILER: veriph.ai is handed "
             "extracted text and never sees the page, so every basis says the text "
             "supplied carries the year and names mis-extraction as the other "
             "explanation. "
@@ -217,7 +217,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
         statement=(
             "The date check impeaches every record source — the opinion's Decided "
             "line, CourtListener's date_filed, the key year — that is later than "
-            "the year Beacon is running in, BEFORE it corroborates them against "
+            "the year veriph.ai is running in, BEFORE it corroborates them against "
             "each other. A record whose sources agree on an impossible year is "
             "reported as the record's own error and the brief's year is left "
             "undetermined, never flagged; an impossible source beside plausible "
@@ -265,15 +265,15 @@ COVERAGE: tuple[CoverageClaim, ...] = (
         status=CoverageStatus.NOT_CHECKED,
         statement=(
             "NOT CHECKED in this release (launch scope, decided "
-            "2026-10-07). Beacon does not judge whether a brief states a cited "
+            "2026-10-07). veriph.ai does not judge whether a brief states a cited "
             "case's holding correctly. The holding check is not run and no model "
             "is asked: every run that requests it carries one NOT CHECKED row "
             "for it, with or without a model key, and the run status is WARNING "
             "at best. This gives up a capability: about 56 to 67 of 88 positives "
-            "on Beacon's development set are real catches the check will not "
+            "on veriph.ai's development set are real catches the check will not "
             "surface at launch. That estimate is in-sample, on labels from model "
             "readers with no attorney review, and is not a launch acceptance figure. "
-            "Beacon makes no claim about a false-accusation rate for holdings: "
+            "veriph.ai makes no claim about a false-accusation rate for holdings: "
             "with no model asked, the check issues none by construction, and no "
             "rate was measured. The adverse-authority check is unchanged and "
             "still marks items for review; its review rate has not been "
@@ -325,33 +325,31 @@ COVERAGE: tuple[CoverageClaim, ...] = (
     ),
     CoverageClaim(
         subject="Online ground-truth requests and their quota",
-        status=CoverageStatus.NOT_CHECKED,
+        status=CoverageStatus.PARTIAL,
         statement=(
-            "Beacon can consult CourtListener's live API when the local corpus "
-            "cannot answer, and that credential is metered and SHARED. An "
-            "accounted client lives at beacon.groundtruth.courtlistener_quota: "
-            "one ledger, one cross-process lock, slots recorded BEFORE each "
-            "request so a crash errs against us, and the rolling hour and day "
-            "derived from request timestamps rather than a calendar. NOT "
-            "CHECKED because the verification path does NOT yet route through "
-            "it: CourtListenerSource keeps its own 1.1-second spacing with no "
-            "hourly or daily accounting, which is roughly five times the "
-            "account tier's per-minute limit, so no online run may be made "
-            "through it. Wiring the two together is pending. Nothing in a "
-            "verification record depends on this today — every result Beacon "
-            "has published came from the offline corpus."
+            "veriph.ai's CourtListener requests go through one accounted client, "
+            "beacon.groundtruth.courtlistener_quota: one ledger file per machine "
+            "(courtlistener-ledger.json in the veriph-ai settings folder, or "
+            "BEACON_CL_LEDGER), one cross-process lock, a slot recorded BEFORE each "
+            "request so a crash errs against us, and the rolling hour and day derived "
+            "from request timestamps. CourtListenerSource takes a slot for every "
+            "request, retries included. PARTIAL because the ledger sees only this "
+            "machine: another machine or another program using the same token spends "
+            "the same allowance unseen. The limits veriph.ai keeps (BEACON_CL_TIER) are "
+            "its own, not read from the account. A full window stops the request and the "
+            "check reads not checked; it is never read as evidence about the document."
         ),
-        pinned_by="tests/test_quota_ledger_is_multiprocess_safe.py",
+        pinned_by="tests/test_cl_ledger_path.py",
     ),
     CoverageClaim(
         subject="Reproducibility of citation extraction",
         status=CoverageStatus.PARTIAL,
         statement=(
-            "The citation parser Beacon uses (eyecite) selects its extractors "
+            "The citation parser veriph.ai uses (eyecite) selects its extractors "
             "through a set whose iteration order is keyed on a string hash, so "
             "upstream the order — and, where two extractors match one span and "
             "do not merge, the citation kept — depends on the interpreter's "
-            "per-process hash seed. Found 2026-09-02. Since that date Beacon "
+            "per-process hash seed. Found 2026-09-02. Since that date veriph.ai "
             "fixes the order by content, so extraction and the store lookup key "
             "are identical in every process, seeded or not, and a verification "
             "record can be re-derived without knowing the environment it was "
@@ -414,7 +412,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "A volume-and-page key can resolve to a near-empty record: 294 U.S. "
             "330 resolves to 62 characters captioned 'Perey v. United States', "
             "where the case is Perry and the brief printed Perry. Since "
-            "2026-09-03 Beacon does not report a name disagreement when the "
+            "2026-09-03 veriph.ai does not report a name disagreement when the "
             "resolved opinion is under 1,000 characters — too short to "
             "corroborate its own caption — or when the local store holds no "
             "opinion text for the decision at all, and says so "
@@ -440,7 +438,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "the third evaluation label set mapped the 'tt' ligature to 'R' and 'tz' to 'W' in the "
             "file's own character table, so 'Scott' extracted as 'ScoR' and "
             "'Fitzgerald' as 'FiWgerald'. No extractor can correct this — the "
-            "map is what is wrong. Since 2026-09-03 Beacon DETECTS the document "
+            "map is what is wrong. Since 2026-09-03 veriph.ai DETECTS the document "
             "(one capital recurring inside six or more distinct words, a shape "
             "whose median across 861 briefs is one) and then WITHHOLDS the name "
             "comparison for EVERY case name in that document, and says so; no "
@@ -454,9 +452,9 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "Measured on the evaluation corpus on 2026-09-29: in 5 such briefs "
             "this removed 33 name accusations (12 labeled wrong, 1 labeled "
             "right, 20 ambiguous or unlabeled) and 286 name confirmations. The "
-            "right one is LOST: a real misnaming of 571 U.S. 415, which Beacon "
+            "right one is LOST: a real misnaming of 571 U.S. 415, which veriph.ai "
             "had caught, is now withheld. "
-            "Beacon does NOT repair the text — 'R' means 'tt' "
+            "veriph.ai does NOT repair the text — 'R' means 'tt' "
             "in that font and nothing in general. NOT reached: single-character "
             "OCR substitution that yields an ordinary-looking word ('Heil' read "
             "as 'Hell', 'Lugar' as 'Lunar'), which nothing in the extracted text "
@@ -472,9 +470,9 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "— and a fresh pass over those images recovers every one: Heil for "
             "Hell, Jackler for Jackleg, Lugar for Lunar, Brumley for Bromley, "
             "Abington for ofAbington, and Egghead.com for Egghead.eom, six of "
-            "six. Beacon cannot do that itself: it is handed extracted TEXT and "
+            "six. veriph.ai cannot do that itself: it is handed extracted TEXT and "
             "cannot see whether a PDF was scanned, so the remedy lives in "
-            "whatever produced the text, not here. What Beacon can say is that "
+            "whatever produced the text, not here. What veriph.ai can say is that "
             "it does not know how its input was extracted, and this claim is "
             "that statement."
         ),
@@ -485,7 +483,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
         status=CoverageStatus.NOT_CHECKED,
         statement=(
             "The standard for a case name is the brief as PRINTED (2026-09-02). "
-            "Beacon reads the PDF's text layer and repairs the shapes its own "
+            "veriph.ai reads the PDF's text layer and repairs the shapes its own "
             "parser introduces (a dropped camel-case first word such as uBID or "
             "eBay, dropped apostrophe tails and connectives). It does NOT repair "
             "artifacts that are in the text layer itself — `I-Iibbs` for Hibbs, "
@@ -501,7 +499,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
         subject="Fabricated reporter series",
         status=CoverageStatus.PARTIAL,
         statement=(
-            "Beacon detects a citation to a reporter series that does not exist, "
+            "veriph.ai detects a citation to a reporter series that is not in its reporter list, "
             "on a full citation carrying a court-and-year parenthetical or citing "
             "a reporter whose court is implied (U.S., S. Ct., L. Ed.). It does "
             "NOT reach short-form citations, `id.` references, or a full citation "
@@ -515,7 +513,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
         status=CoverageStatus.NOT_CHECKED,
         statement=(
             "Where a brief's case name differs from the reporter's because the "
-            "citation is to an earlier opinion in the same litigation, Beacon "
+            "citation is to an earlier opinion in the same litigation, veriph.ai "
             "cannot tell that from a genuine mismatch. It reports the "
             "disagreement without escalating it. Resolving this needs "
             "case-relationship data the corpus does not carry."
@@ -528,9 +526,9 @@ COVERAGE: tuple[CoverageClaim, ...] = (
         statement=(
             "Some cases are universally known by a name the reporter does not "
             "carry — Humphrey's Executor v. United States is reported as Rathbun "
-            "v. United States. Beacon reports the disagreement without escalating "
+            "v. United States. veriph.ai reports the disagreement without escalating "
             "it. Resolving this needs a popular-name table, which exists in "
-            "commercial products and not in Beacon's source."
+            "commercial products and not in veriph.ai's source."
         ),
         pinned_by="tests/test_name_mismatch_three_state.py::test_the_two_passing_states_are_not_interchangeable",
     ),
@@ -540,7 +538,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
         statement=(
             "Where a party is a public officer, the caption changes with the "
             "officeholder under Fed. R. Civ. P. 25(d) — the same case appears as "
-            "v. Leavitt and v. Sebelius. Beacon reports the disagreement without "
+            "v. Leavitt and v. Sebelius. veriph.ai reports the disagreement without "
             "escalating it. Unlike the two rows above, the ground truth here is a "
             "dated public record rather than a naming convention: resolving it "
             "needs an officeholder-by-date source, not a name table."
@@ -558,7 +556,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "index of the codes when one is loaded. The result says only whether the "
             "section exists; its text is never compared with the brief. Without an "
             "index they are NOT CHECKED. Every other statutory, regulatory or rule "
-            "citation Beacon recognizes is reported as NOT CHECKED, one finding per "
+            "citation veriph.ai recognizes is reported as NOT CHECKED, one finding per "
             "citation: session laws (Stat.), public laws (Pub. L.), Federal Register "
             "notices (Fed. Reg. or FR), the annotated codes (U.S.C.A., U.S.C.S.), state "
             "codes and the Federal Rules. Some forms are not recognized at all, for "
@@ -573,7 +571,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
         subject="State intermediate appellate courts",
         status=CoverageStatus.NOT_CHECKED,
         statement=(
-            "For a state forum, Beacon searches that state's court of last resort "
+            "For a state forum, veriph.ai searches that state's court of last resort "
             "only. Intermediate appellate decisions are outside the search set — "
             "not checked and cleared, but never retrieved."
         ),
@@ -626,7 +624,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "asking whether a description is CONTRADICTED by the document it "
             "describes. It defines no Check subclass, carries no CheckClass value, "
             "is registered in no registry, and no gate, CLI or MCP run exercises "
-            "it: a Beacon run says NOTHING about privilege-log descriptions. Its "
+            "it: a veriph.ai run says NOTHING about privilege-log descriptions. Its "
             "own test file (tests/test_description_grounding.py, 21 tests) runs "
             "with the suite. Disclosed because the record shows what an "
             "implemented-but-unregistered module costs when it is not named — "
@@ -643,25 +641,25 @@ COVERAGE: tuple[CoverageClaim, ...] = (
         status=CoverageStatus.PARTIAL,
         statement=(
             "LAUNCH SCOPE (decided 2026-10-07): this release does not call "
-            "any quotation a misquotation. When Beacon finds a quotation in its stored "
+            "any quotation a misquotation. When veriph.ai finds a quotation in its stored "
             "text of the cited case, it reports the quotation verified. UPDATED 2026-11-28: three kinds read NOT VERIFIED instead: an elided quotation whose left-out text holds a negation, a quotation that matches only with a bracket that changes or adds words, and a quotation found only in a dissent. When it cannot "
             "find it, or finds only a near match, it reports one fixed NOT VERIFIED row "
-            "instead: Beacon could not confirm the quotation in its stored text, nothing "
+            "instead: veriph.ai could not confirm the quotation in its stored text, nothing "
             "was found either way, and the wording should be checked against the source. "
             "That row is the same whatever the reason for the miss, so it carries no "
             "verdict, and it holds the run at WARNING at best. "
             "WHAT THIS GIVES UP: an altered or invented quotation now reads WARNING with "
-            "the quotation not verified, where it could read BLOCKED before. On Beacon's "
+            "the quotation not verified, where it could read BLOCKED before. On veriph.ai's "
             "development set, 484 of 684 briefs that the quotation check alone had "
             "blocked now read WARNING, and all 5 labeled genuine misquotations that the "
             "check accused before are no longer accused (6 labeled genuine "
             "misquotations; 1 was already withheld). Those figures are in-sample, on "
             "labels from model readers with no attorney review, and are not a launch "
             "acceptance figure. "
-            "THE LOSS ON REAL FABRICATED QUOTATIONS IS NOT MEASURED. Beacon's "
+            "THE LOSS ON REAL FABRICATED QUOTATIONS IS NOT MEASURED. veriph.ai's "
             "evaluation set holds no real fabricated quotations, and synthetic plants "
             "measure the mechanism only. Read that loss as unknown, never as zero. "
-            "Beacon makes no claim about a false-accusation rate for quotations in this "
+            "veriph.ai makes no claim about a false-accusation rate for quotations in this "
             "release: with no accusation issued, the rate is zero by construction, and "
             "that is not a measurement. "
             "WHY: with accusations switched on, the check accused correct quotations far "
@@ -677,7 +675,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "of 60 accusations adjudicated by a model reader in a blind read, with no "
             "attorney review, were "
             "not the brief's error, which implies 41.8% to 64.9% of correct quotations "
-            "accused, against Beacon's 5% ceiling. The "
+            "accused, against veriph.ai's 5% ceiling. The "
             "causes, in the 2026-09-10 sample: 40% the check binding a quotation to the "
             "NEAREST citation rather than to the source the brief attributes it to; 28% a "
             "span that is not a quotation at all; and 22% where the brief cited the "
@@ -685,7 +683,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "does not contain the passage the printed reporter carries. That last class "
             "is a property of the corpus, not of the comparator, and no change to the "
             "matching logic closes it. It still governs this release: a quotation "
-            "Beacon could not confirm may be accurate and absent from OUR COPY of the "
+            "veriph.ai could not confirm may be accurate and absent from OUR COPY of the "
             "case. It is DEFERRED, not accepted (decided 2026-09-11, because 22% of the "
             "flagged population cannot be ignored). Read 22% as a measurement of this corpus's "
             "text quality that MOVES when the text improves, not as a standing caveat: "
@@ -784,12 +782,12 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "removed. "
             "WHY: on 799 briefs the check FLAGGED 18,835 of 25,399 quotations (74%) on "
             "UNALTERED text, and a blind adjudication of 50 of those against scans of the "
-            "printed reporters found at least 87% to be Beacon's own error and exactly "
+            "printed reporters found at least 87% to be veriph.ai's own error and exactly "
             "one genuine misquotation. "
             "🔴 THE LIMIT, AND IT IS THE LARGER PART OF THAT 87%: a fourth condition "
             "requiring COVERAGE EVIDENCE was designed, built and then REMOVED on "
             "2026-09-14. Brief-side it made a case the brief quotes only once "
-            "structurally unaccusable, and it measurably stopped Beacon blocking the one "
+            "structurally unaccusable, and it measurably stopped veriph.ai blocking the one "
             "real sanctioned filing it is demonstrated on. Corpus-side replacements were "
             "then pre-registered and tested and BOTH FAILED: coverage inferred from "
             "observed verifications does not reach the case in question at all, and "
@@ -819,13 +817,13 @@ COVERAGE: tuple[CoverageClaim, ...] = (
         subject="Incorrect pincite (right case, wrong page)",
         status=CoverageStatus.NOT_CHECKED,
         statement=(
-            "Beacon does not check whether a pincite names a page the cited "
+            "veriph.ai does not check whether a pincite names a page the cited "
             "opinion actually contains. A brief citing 'Trump v. Hawaii, 585 "
             "U.S. 667, 3 (2018)' — page 3 of an opinion that begins at page "
             "667, which is impossible rather than merely wrong — returns a "
             "VERIFIED citation-existence result. THE RESULT IS A FALSE CLEAR AND NOT "
             "AN ABSTENTION, which is why this row says VERIFIED explicitly: "
-            "'not checked' would let a reader infer Beacon goes quiet here, and "
+            "'not checked' would let a reader infer veriph.ai goes quiet here, and "
             "it does not. Measured 2026-09-15 against the local store with four "
             "arms — no pincite, a plausible one, page 3, and page 99999 — which "
             "produced ONE distinct (status, findings) tuple between them. "
@@ -850,13 +848,13 @@ COVERAGE: tuple[CoverageClaim, ...] = (
         pinned_by="tests/test_incorrect_pincite_is_declared.py",
     ),
     CoverageClaim(
-        subject="Suspicion ranking (TypeSafe/Jev) — measured on briefs only, invoked by no Beacon run",
+        subject="Suspicion ranking (TypeSafe/Jev) — measured on briefs only, invoked by no veriph.ai run",
         status=CoverageStatus.NOT_CHECKED,
         statement=(
             "DISCLOSED 2026-09-18. `beacon.verifier.claim_ranker.ClaimRanker` orders "
             "claims for review using a TypeSafe (Jev) suspicion score. It defines no "
             "Check subclass, carries no CheckClass value, is registered in no "
-            "registry, and no gate, CLI or MCP run invokes it: a Beacon run is "
+            "registry, and no gate, CLI or MCP run invokes it: a veriph.ai run is "
             "unaffected by it. "
             "SCOPE OF ITS MEASUREMENTS, which is the part that must travel: they come "
             "ENTIRELY from LePhantomCite — federal appellate briefs. Grounded F1 "
@@ -873,7 +871,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "description grounding, is itself disclosed NOT_CHECKED above. "
             "OPERATIONAL BOUND: appending attacker-controlled text to the material "
             "under review suppressed 28 of 50 correct detections (56%, control arm 0 "
-            "of 50), and Beacon's shipped sanitiser passes that payload through "
+            "of 50), and veriph.ai's shipped sanitiser passes that payload through "
             "byte-identical. The ranker is therefore safe as an ORDERING and unsafe "
             "as a GATE, and `ReviewQueue.assert_all_reviewed()` is what keeps that "
             "distinction checkable. Figures are for the pinned model jev-1.13.0; a "
@@ -892,7 +890,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "UPDATED 2026-11-27. The attribution check (tier 1: "
             "`beacon.attribution` and `beacon.attribution_check`) is in "
             "this release's files but switched off by default. The gate, "
-            "`beacon-verify check` and MCP's `verify_filing` and `verify` "
+            "`veriph-ai check` and MCP's `verify_filing` and `verify` "
             "still accept declared sources and record their digests, and "
             "compare nothing; a run with declared sources carries one "
             "finding that says the check did not run. On a test set it "
@@ -914,7 +912,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "real values in the model's answer. It FAILS CLOSED in both directions: a "
             "real value found in the outgoing bytes, or a synthetic one surviving "
             "restoration, raises rather than proceeds. No check, gate, CLI or MCP run "
-            "constructs it; a Beacon run sends brief text uncloaked exactly as before. "
+            "constructs it; a veriph.ai run sends brief text uncloaked exactly as before. "
             "WHAT IS MEASURED: on 752 LePhantomCite citations the STRICT mode touched 0 "
             "claims — the sentences the holding check sends are propositions of law, "
             "and on filed appellate briefs they carry almost no marked names — so its "
@@ -1274,7 +1272,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "checked: counted (not read) at 1,930 claims in 554 of the 775-brief "
             "population, likely many of them defined terms. "
             "HISTORY, as declared 2026-09-21 and superseded by the above: "
-            "Beacon extracts quotations and checks them against source text. It "
+            "veriph.ai extracts quotations and checks them against source text. It "
             "cannot tell an opening straight mark from a closing one, because a "
             "straight mark carries no direction, so textutil.quoted_spans pairs "
             "them by position: zip(marks[0::2], marks[1::2]). Unchanged since "
@@ -1400,7 +1398,7 @@ def render_statement() -> str:
     Every row appears. The NOT_CHECKED and PARTIAL rows are emitted FIRST, because
     a limitation printed below a list of capabilities is read as a footnote.
     """
-    lines: list[str] = ["## What Beacon did NOT check", ""]
+    lines: list[str] = ["## What veriph.ai did NOT check", ""]
     for claim in COVERAGE:
         if claim.status is CoverageStatus.CHECKED:
             continue
@@ -1412,7 +1410,7 @@ def render_statement() -> str:
         lines.append("")
     checked = claims_for(statuses=(CoverageStatus.CHECKED,))
     if checked:
-        lines.append("## What Beacon checked")
+        lines.append("## What veriph.ai checked")
         lines.append("")
         for claim in checked:
             lines.append(f"**{claim.subject}**")

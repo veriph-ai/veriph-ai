@@ -47,7 +47,7 @@ MAX_SOURCE_BYTES = 5_000_000
 MAX_WIKILINK_WALK_ENTRIES = 20_000
 
 _URL_REASON = "not fetched (this release fetches no URL)"
-_PROSE_REASON = "a descriptive entry, not a source Beacon can read"
+_PROSE_REASON = "a descriptive entry, not a source veriph.ai can read"
 _OUTSIDE_REASON = "outside the source folders"
 _NOT_FOUND_REASON = "not found"
 _NOT_REGULAR_REASON = "not a regular file"

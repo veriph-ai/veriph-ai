@@ -51,6 +51,17 @@ RATE_LIMITED = (
     "NOT CHECKED: CourtListener rate limit reached (HTTP 429) after {retries} "
     "retries; this source sends no more requests"
 )
+#: W-S1a (ruled 2026-12-07): the ledger's own window is full, so nothing was sent.
+#: `{window}` is "the last hour" or "the last 24 hours".
+QUOTA_STOP = (
+    "NOT CHECKED: veriph.ai's CourtListener limit for {window} is reached ({used} of {cap}); "
+    "no request was sent. Lookups can resume in about {minutes} minutes"
+)
+#: W-S1b: a Retry-After CourtListener sent is still in force, so nothing was sent.
+QUOTA_STOP_WAIT = (
+    "NOT CHECKED: CourtListener asked veriph.ai to wait (HTTP 429); no request was sent. "
+    "Lookups can resume in about {minutes} minutes"
+)
 MODEL_NETWORK_OFF = (
     "NOT RUN: BEACON_NETWORK is off; this verifier sends to a model on another host"
 )

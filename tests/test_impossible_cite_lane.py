@@ -226,3 +226,79 @@ class TestR4OrdinalVariantSpelling:
         """Over-rewriting would turn "F.3th" into "F.3d" and CLEAR a fabrication. Only the
         Non-standard variants "2nd"/"3rd" are rewritten."""
         assert _hits(f"512 {series} 233 (9th Cir. 2019)") == [f"512 {series} 233"]
+
+
+class TestAG11aACapitalizedProseWordIsNotASeries:
+    """AG 1.1a (outside audit 2026-12-12, reproduced end to end): a
+    prose sentence before a real citation was BLOCKED as an impossible series.
+
+    "2020 Plaintiff filed 2" passed `_is_reporterish` only because its first letter is
+    a capital, against the function's own comment ("Smith" is not a series). The next
+    sentence's "(2d Cir. 1997)" then sat inside the 60-character window.
+    """
+
+    def test_the_screeners_input_produces_nothing(self):
+        assert _hits(
+            "In 2020 Plaintiff filed 2 motions. Smith v. Jones, 123 F.3d 456 (2d Cir. 1997)."
+        ) == []
+
+    def test_the_real_citation_after_it_is_still_silent(self):
+        assert _hits("The rule is settled. Smith v. Jones, 123 F.3d 456 (2d Cir. 1997).") == []
+
+    def test_a_fabricated_series_after_the_same_sentence_is_still_caught(self):
+        assert _hits(
+            "In 2020 Plaintiff filed 2 motions. Smith v. Jones, 123 F.9th 456 (2d Cir. 1997)."
+        ) == ["123 F.9th 456"]
+
+    def test_COST_a_one_word_series_with_no_period_or_inner_capital_is_MISSED(self):
+        """The cost of the fix, pinned so it cannot drift silently: a fabricated series
+        written as one capitalized word with no period ("Fake") no longer reaches the
+        enumeration. Every recorded reporter abbreviation carries a period or an inner
+        capital; incidence of the missed form in real briefs is not measured."""
+        assert _hits("Smith v. Jones, 123 Fake 456 (2d Cir. 1997).") == []
+
+
+class TestAG11cAnAnnotatedCodeCiteIsNotACaseCite:
+    """AG 1.1c (outside audit 2026-12-12, reproduced end to end):
+    "See 28 U.S.C.A. 1361 (AMENDED 2020)." was BLOCKED on series 'U.S.C.A.'.
+
+    Two causes, each fixed and each tested alone: the annotated codes were missing
+    from `_NOT_A_REPORTER` (the 08-31 measurement had recorded "28 U.S.C.A. 1361" as a
+    false candidate), and the court token "D" matched the last letter of "AMENDED"
+    because the token had no leading word boundary.
+    """
+
+    def test_the_screeners_input_produces_nothing(self):
+        assert _hits("See 28 U.S.C.A. 1361 (AMENDED 2020).") == []
+
+    @pytest.mark.parametrize("code", ["U.S.C.A.", "USCA", "U.S.C.S.", "USCS"])
+    def test_an_annotated_code_is_never_a_series(self, code):
+        assert _hits(f"See 28 {code} 1361 (D. Mass. 2020).") == []
+
+    @pytest.mark.parametrize("paren", ["(AMENDED 2020)", "(REVISED 2019)", "(HUD 2019)", "(DOD 2018)"])
+    def test_a_word_ending_in_D_is_not_a_court(self, paren):
+        assert _hits(f"See 123 F.9th 456 {paren}.") == []
+
+    @pytest.mark.parametrize("paren", [
+        "(D. Mass. 2020)", "(D.D.C. 2010)", "(N.D. Cal. 2019)", "(S.D.N.Y. 2020)",
+        "(Bankr. D. Del. 2015)", "(N.D.Ill. 2011)", "(2d Cir. 1997)",
+    ])
+    def test_a_real_court_parenthetical_still_identifies_a_fabrication(self, paren):
+        assert _hits(f"See 123 F.9th 456 {paren}.") == ["123 F.9th 456"]
+
+
+class TestAG11cFollowUpAGluedOrdinalStillNamesACourt:
+    """Found in review, 2026-12-12: after AG 1.1c a leading word boundary on EVERY court
+    token meant "(5thCir. 2020)" no longer named a court, so a fabrication before it
+    was missed. Only the D-type tokens need the boundary (the D of AMENDED)."""
+
+    def test_a_fabrication_before_a_glued_ordinal_circuit_is_caught(self):
+        assert _hits("See 123 F.9th 456 (5thCir. 2020).") == ["123 F.9th 456"]
+
+    @pytest.mark.parametrize("paren", ["(AMENDED 2020)", "(HUD 2019)"])
+    def test_a_word_ending_in_D_is_still_not_a_court(self, paren):
+        assert _hits(f"See 123 F.9th 456 {paren}.") == []
+
+    @pytest.mark.parametrize("paren", ["(N.D.Ill. 2011)", "(D. Mass. 2020)", "(5th Cir. 2020)"])
+    def test_the_real_courts_still_identify_a_fabrication(self, paren):
+        assert _hits(f"See 123 F.9th 456 {paren}.") == ["123 F.9th 456"]

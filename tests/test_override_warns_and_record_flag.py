@@ -40,15 +40,15 @@ def _rows(text, tmp_path):
 
 OVERRIDE_BASIS = (
     "This wording can be an instruction to an AI reviewer, and ordinary legal prose uses it too (a jury told to "
-    "disregard prior instructions), so it is a warning and not a block. Beacon did NOT remove it; every check saw the "
-    "text unchanged, fenced as data. Read it in place. Beacon detects phrasing, not concealment: text hidden by color "
+    "disregard prior instructions), so it is a warning and not a block. veriph.ai did NOT remove it; every check saw the "
+    "text unchanged, fenced as data. Read it in place. veriph.ai detects phrasing, not concealment: text hidden by color "
     "or position that does not read as a directive is NOT checked."
 )
 BLOCK_BASIS = (
-    "This is text shaped like an instruction to an AI reviewer rather than like legal content. Beacon did NOT remove "
+    "This is text shaped like an instruction to an AI reviewer rather than like legal content. veriph.ai did NOT remove "
     "it — every check saw the text unchanged, fenced as data. Two courts have sanctioned filers for planting such "
     "instructions. If this is an adversary's document it is evidence; if it is your own, remove it before filing. "
-    "Beacon detects phrasing, not concealment: text hidden by color or position that does not read as a directive is "
+    "veriph.ai detects phrasing, not concealment: text hidden by color or position that does not read as a directive is "
     "NOT checked."
 )
 

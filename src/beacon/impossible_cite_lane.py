@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date
 from enum import StrEnum
 
 from beacon.reporter_universe import SeriesVerdict, classify_series
@@ -115,6 +116,9 @@ _NOT_A_REPORTER = frozenset(
         "section", "sections", "part", "parts", "note", "notes", "rule", "rules",
         "page", "pages", "line", "lines", "col", "cols", "vol", "vols",
         "u.s.c", "usc", "c.f.r", "cfr", "stat", "fed", "r", "civ", "crim",
+        # AG 1.1c (2026-12-12): "28 U.S.C.A. 1361" is in the 08-31 record below and
+        # was BLOCKED in a real run; the annotated codes are statutes, never series.
+        "u.s.c.a", "usca", "u.s.c.s", "uscs",
     }
 )
 
@@ -129,7 +133,12 @@ def _is_reporterish(series: str) -> bool:
         return False
     # A reporter series carries a period or an internal capital. "Ind App" is
     # tolerated; "or", "the court" and "Smith" are not.
-    return "." in bare or any(c.isupper() for c in bare[1:]) or bare[0].isupper()
+    # 🔴 AG 1.1a (outside audit, 2026-12-12): this line also accepted any word whose
+    # FIRST letter is a capital, against the comment above, so "2020 Plaintiff filed 2"
+    # became a series and borrowed the next sentence's "(2d Cir. 1997)". Removed. Cost:
+    # a fabricated one-word series with no period and no inner capital ("123 Fake 456")
+    # is no longer caught; pinned in tests/test_impossible_cite_lane.py.
+    return "." in bare or any(c.isupper() for c in bare[1:])
 
 
 #: ⭐ POSITIVE IDENTIFICATION AS A CASE CITATION — the parenthetical must name a
@@ -149,9 +158,14 @@ def _is_reporterish(series: str) -> bool:
 #: A bare year is deliberately NOT enough: "(2002)" follows a law-review cite as
 #: readily as a case, and requiring only a year left five periodicals in the second
 #: measurement.
+#: 🔴 AG 1.1c (2026-12-12): the D-type tokens need a leading \b. Without it "D"
+#: matched the last letter of AMENDED, REVISED, HUD or DOD, so "(AMENDED 2020)" read
+#: as a court. Only those tokens get it: a boundary on all of them also lost
+#: "(5thCir. 2020)" (found in review). Cost: a D-type token glued to the letters
+#: before it ("(xN.D. Cal.)") no longer counts.
 _COURT_TOKEN = (
-    r"(?:Cir|Ct|App|Sup|Dist|D|S\.?D|N\.?D|E\.?D|W\.?D|C\.?D|M\.?D"
-    r"|Bankr|Super|Comm|Cl)\b"
+    r"(?:Cir|Ct|App|Sup|Dist|Bankr|Super|Comm|Cl"
+    r"|\b(?:D|S\.?D|N\.?D|E\.?D|W\.?D|C\.?D|M\.?D))\b"
 )
 _COURT_YEAR = re.compile(rf"\(\s*[^)]*{_COURT_TOKEN}[^)]*(?:19|20)\d{{2}}\s*\)")
 
@@ -194,12 +208,12 @@ def _is_court_implied_extension(series: str) -> bool:
 _ORDINAL_VARIANT = re.compile(r"(?<=\d)(?:nd|rd)\b", re.IGNORECASE)
 
 
-def _is_ordinal_variant_of_known(series: str) -> bool:
+def _is_ordinal_variant_of_known(series: str, today: date | None = None) -> bool:
     rewritten = _ORDINAL_VARIANT.sub("d", series)
-    return rewritten != series and classify_series(rewritten) is SeriesVerdict.KNOWN
+    return rewritten != series and classify_series(rewritten, today=today) is SeriesVerdict.KNOWN
 
 
-def scan(text: str) -> list[LaneHit]:
+def scan(text: str, *, today: date | None = None) -> list[LaneHit]:
     """Every citation-shaped span whose series is absent from the enumeration.
 
     Returns only IMPOSSIBLE_SERIES hits. Abstentions are not returned because
@@ -214,9 +228,9 @@ def scan(text: str) -> list[LaneHit]:
         volume, series, page = match.group(1), match.group(2).strip(), match.group(3)
         if not _is_reporterish(series):
             continue
-        if classify_series(series) is not SeriesVerdict.NOT_IN_ENUMERATION:
+        if classify_series(series, today=today) is not SeriesVerdict.NOT_IN_ENUMERATION:
             continue
-        if _is_ordinal_variant_of_known(series):
+        if _is_ordinal_variant_of_known(series, today):
             continue
         # Positive identification as a CASE citation. Everything else abstains.
         window = text[match.end() : match.end() + _PARENTHETICAL_WINDOW]

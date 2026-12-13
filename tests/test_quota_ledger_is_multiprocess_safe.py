@@ -420,8 +420,10 @@ def test_a_boundary_refusal_never_counts_toward_tier_doubt():
     source = Path(q.__file__).read_text(encoding="utf-8")
     # The branches moved from `get` into `_accounted` on 2026-09-04 when `post`
     # was added and the request path was shared. The PROPERTY pinned here is the
-    # order of the two branches; the anchor names where they live.
-    anchor = source.index("def _accounted(")
+    # order of the two branches; the anchor names where they live. On 2026-12-08 they
+    # moved again, into `_classify_429`, which `_accounted` and CourtListenerSource's
+    # counted transport both call.
+    anchor = source.index("def _classify_429(")
     boundary = source.index("boundary_collisions", anchor)
     shared = source.index("shared_window_collisions", anchor)
     assert boundary < shared, (

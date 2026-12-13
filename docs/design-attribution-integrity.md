@@ -102,7 +102,7 @@ So every declared source carries a capability declaration:
 | Primary text authored by the speaker (filing, post, letter) | **Yes**, trivially — the document *is* the utterance |
 | Secondary transcription of a source (e.g. a wiki page quoting a PDF) | **Degraded** — verifies transcription fidelity, not source fidelity. Report the distinction |
 
-For a `primary_text` source, add `speaker: <name>` to its gloss to say whose own words it holds. Without it, Beacon does not search that source for reported speech.
+For a `primary_text` source, add `speaker: <name>` to its gloss to say whose own words it holds. Without it, veriph.ai does not search that source for reported speech.
 
 That last row matters immediately: the Fox check ran against a wiki page
 transcribing a WSJ PDF, because the tool globs `*.md` and the source is a PDF

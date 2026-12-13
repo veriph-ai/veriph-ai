@@ -54,7 +54,7 @@ from beacon.verification_record import (
     for_review_line,
 )
 
-INTERNAL_FORMAT_VERSION = "Beacon Internal Summary v1"
+INTERNAL_FORMAT_VERSION = "Internal Summary v2"
 
 #: The determinations that render verbatim in the review section, in this
 #: order. Selection is MECHANICAL — by determination, stated in the section
@@ -77,7 +77,7 @@ TABLE_COLUMNS: tuple[Determination, ...] = (
 )
 
 SKELETON_INTERNAL_WHAT = (
-    "This document is the internal rendering of a Beacon verification "
+    "This document is the internal rendering of a verification "
     "record, for review inside the organization that ran it. It carries the "
     "same counts, the same limitation statements, and the same coverage "
     "limits as the record it derives from, and nothing in it can go beyond "
@@ -92,7 +92,7 @@ SKELETON_READING_GUIDE = (
     "VERIFIED and VERIFIED_WITH_MISMATCH are distinct outcomes and are never "
     "combined into a single passed figure. A VERIFIED_WITH_MISMATCH finding "
     "records that the citation resolves AND that something about it "
-    "disagrees; it requires reading, not tallying. UNVERIFIED means Beacon "
+    "disagrees; it requires reading, not tallying. UNVERIFIED means the check "
     "could not examine the claim — ground truth was unavailable — and says "
     "nothing about whether the claim is right: it is a gap, not a pass and "
     "not a failure. FLAGGED is a defect finding. FOR REVIEW marks an item a "
@@ -109,7 +109,7 @@ SKELETON_REVIEW_EMPTY = (
 SKELETON_WHERE_THE_RECORD_IS = (
     "The verification record this summary derives from carries the complete "
     "hash-chained audit trail, the verification procedure, and an embedded "
-    "reference verifier, and remains checkable with no Beacon account, API "
+    "reference verifier, and remains checkable with no account, API "
     "call, or network access. For any external, adversarial, or regulatory "
     "use, hand over the record, not this summary."
 )

@@ -27,7 +27,7 @@ from beacon.verifier.base import Verifier
 
 D_QUOTE_SUMMARY = (
     "NOT CHECKED with a remote lookup: quotations. The lookup service sends no "
-    "opinion text, so Beacon did not compare any quotation with its source"
+    "opinion text, so veriph.ai did not compare any quotation with its source"
 )
 D_QUOTE_BASIS = (
     "Citations in this run were looked up in a remote store that returns the "

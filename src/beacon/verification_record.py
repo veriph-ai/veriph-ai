@@ -1,4 +1,4 @@
-"""Render a completed verification into the portable record — Format v1.
+"""Render a completed verification into the portable record — Verification Record v2.
 
 The exporter is a FORMATTER, NOT AN AUTHOR (normative, docs/
 beacon-verification-record-format.md §1): every sentence of verdict or
@@ -42,7 +42,10 @@ from beacon.schema import (
     VerificationVerdict,
 )
 
-FORMAT_VERSION = "Beacon Verification Record v1"
+#: The format's neutral name and version. v2 differs from v1 only in that the heading, this
+#: line and the fixed skeleton text name no product; the sections, the chain and the
+#: verification procedure are the same, so a v1 record is verified the same way.
+FORMAT_VERSION = "Verification Record v2"
 
 
 class SnapshotId(str):
@@ -108,7 +111,8 @@ SKELETON_WHAT_THIS_IS = (
 SKELETON_RELIANCE = (
     "This record is designed to be attached to the filing, produced to the "
     "court, or handed to opposing counsel, and to remain checkable after "
-    "the filer's relationship with Beacon ends. Verifying it requires this "
+    "the filer stops using the software that produced it. Verifying it "
+    "requires this "
     "document and nothing else: no account, no API call, no network. The "
     "coverage statement it references is attached in full below, and the "
     "corpus snapshot is identified by hash, so re-verification against the "
@@ -132,8 +136,8 @@ SKELETON_INTEGRITY = (
 #: guard exists to catch, and it caught this one on 2026-09-02.
 SKELETON_REDERIVATION_STABLE = (
     "**Re-derivation:** citation extraction in this run is order-independent: "
-    "it does not depend on the interpreter's hash seed, so re-running Beacon at "
-    "this commit against this corpus snapshot extracts the same citations. "
+    "it does not depend on the interpreter's hash seed, so re-running the same "
+    "software at this commit against this corpus snapshot extracts the same citations. "
     "Findings can still differ when a model or a live search was used."
 )
 
@@ -205,7 +209,7 @@ REVIEW_LABEL = "FOR REVIEW (model-judged)"
 
 SKELETON_FOR_REVIEW = (
     "A model marked each item below as worth a second look. These are NOT "
-    "findings of error, they do not affect the status, and Beacon states no "
+    "findings of error, they do not affect the status, and this record states no "
     "conclusion about them. The model's reasoning is not shown."
 )
 
@@ -501,7 +505,7 @@ def render_verification_record(
     out: list[str] = []
     w = out.append
 
-    w(f"# BEACON VERIFICATION RECORD")
+    w("# VERIFICATION RECORD")
     w("")
     w(f"**{status_line(verdict)}** — {status_reason(verdict)}")
     w("")

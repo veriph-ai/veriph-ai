@@ -144,6 +144,9 @@ class DocxText:
     paragraphs: int = 0
     footnotes: int = 0
     endnotes: int = 0
+    #: The w:p element each map entry was read from, in map order. For Word write-back; never
+    #: written to intake.json.
+    sources: list = field(default_factory=list, repr=False, compare=False)
 
 
 # ---------------------------------------------------------------- the package
@@ -268,6 +271,19 @@ class _Walk:
     def __init__(self, counts: Counts):
         self.counts = counts
         self.note_refs: dict[str, list[str]] = {"footnote": [], "endnote": []}
+        #: Every w:p read, in the order `paragraphs` returns their text.
+        self.paragraph_elements: list[ET.Element] = []
+
+    # Hooks for a subclass that needs to know where each piece of text came from (Word
+    # write-back, `beacon.docx_annotate`). Here they do nothing, so the text is the same.
+    def _para_start(self, p: ET.Element) -> None:
+        pass
+
+    def _emit(self, out: list[str], child: ET.Element, piece: str) -> None:
+        out.append(piece)
+
+    def _mark(self, el: ET.Element) -> None:
+        pass
 
     def paragraphs(self, el: ET.Element) -> list[str]:
         """Text of every paragraph under el, in order (one string per w:p, empty ones included)."""
@@ -281,6 +297,8 @@ class _Walk:
             tag = child.tag
             if tag == _w("p"):
                 parts: list[str] = []
+                self.paragraph_elements.append(child)
+                self._para_start(child)
                 self._inline(child, parts, hidden=False, depth=depth)
                 out.append("".join(parts))
                 mark = child.find(f"{_w('pPr')}/{_w('rPr')}")
@@ -322,6 +340,8 @@ class _Walk:
                 self._inline(child, out, hidden=hidden, depth=depth)
             elif tag == _w("commentReference"):
                 continue
+            elif tag in (_w("commentRangeStart"), _w("commentRangeEnd")):
+                self._mark(child)
             elif tag == f"{{{MC}}}AlternateContent":
                 self._alternate(child, out, block=False, hidden=hidden, depth=depth)
             elif tag == _w("txbxContent"):
@@ -370,7 +390,7 @@ class _Walk:
             if hidden:
                 self.counts.hidden_chars += len(piece)
             else:
-                out.append(piece)
+                self._emit(out, child, piece)
 
 
 def _deeper(depth: int) -> int:
@@ -396,17 +416,21 @@ def _boxes(el: ET.Element, depth: int):
         yield from _boxes(child, depth)
 
 
-def _notes(pkg: _Pkg, rels, rel_type, kind, walk: _Walk) -> tuple[dict[str, list[str]], int]:
+def _notes(pkg: _Pkg, rels, rel_type, kind, walk: _Walk, parse=None, sources=None) -> tuple[dict[str, list[str]], int]:
     """id -> paragraphs for the real notes of one kind, and how many real notes there are."""
+    parse = parse or _xml
+    sources = {} if sources is None else sources
     part = rels.get(rel_type)
     if not part or part not in pkg.names:
         return {}, 0
-    root = _xml(_read(pkg, part), part)
+    root = parse(_read(pkg, part), part)
     out: dict[str, list[str]] = {}
     for note in root.findall(_w(kind)):
         if note.get(_w("type")) in ("separator", "continuationSeparator", "continuationNotice"):
             continue
+        first = len(walk.paragraph_elements)
         out[note.get(_w("id")) or ""] = walk.paragraphs(note)
+        sources[note.get(_w("id")) or ""] = walk.paragraph_elements[first:]
     return out, len(out)
 
 
@@ -436,7 +460,10 @@ def read_docx(path: Path) -> DocxText:
         raise Refused(f"the Word file could not be read ({type(e).__name__})") from None
 
 
-def _read_package(pkg: _Pkg) -> DocxText:
+def _read_package(pkg: _Pkg, walk_cls: type[_Walk] | None = None, parse=None) -> DocxText:
+    """The text and map of an opened package. `walk_cls` and `parse` are for Word write-back,
+    which needs each piece's element and byte position; the text is the same either way."""
+    parse = parse or _xml
     names = pkg.names
     if "_rels/.rels" not in names:
         raise NotWord("the zip has no package relationships, so it is not an Office file")
@@ -451,28 +478,31 @@ def _read_package(pkg: _Pkg) -> DocxText:
         raise Refused(f"the file is {MAIN_REFUSED[ctype]}; save it as a Word document (.docx)")
     if ctype != MAIN_DOCX:
         raise NotWord(f"the main part's type is {ctype or 'not stated'}, not a Word document")
-    root = _xml(_read(pkg, main), main)
+    root = parse(_read(pkg, main), main)
     if root.tag.startswith(f"{{{STRICT_W}}}"):
         raise Refused("the Word file is saved as Strict Open XML, which this reader does not read")
     if root.tag != _w("document"):
         raise NotWord("the main part is not a Word document")
     body = root.find(_w("body"))
     counts = Counts()
-    walk = _Walk(counts)
+    walk = (walk_cls or _Walk)(counts)
     body_paras = walk.paragraphs(body) if body is not None else []
+    body_sources = list(walk.paragraph_elements)
 
     rels = _rels(pkg, main)
-    foot, n_foot = _notes(pkg, rels, REL_FOOTNOTES, "footnote", walk)
-    end, n_end = _notes(pkg, rels, REL_ENDNOTES, "endnote", walk)
+    note_sources: dict[str, dict[str, list]] = {"footnote": {}, "endnote": {}}
+    foot, n_foot = _notes(pkg, rels, REL_FOOTNOTES, "footnote", walk, parse, note_sources["footnote"])
+    end, n_end = _notes(pkg, rels, REL_ENDNOTES, "endnote", walk, parse, note_sources["endnote"])
     comments = rels.get(REL_COMMENTS)
     if comments and comments in names:
         counts.comments = len(_xml(_read(pkg, comments), comments).findall(_w("comment")))
 
     chunks: list[str] = []
     entries: list[dict] = []
+    sources: list = []
     pos = 0
 
-    def add(text: str, entry: dict) -> None:
+    def add(text: str, entry: dict, source) -> None:
         nonlocal pos
         if not text.strip():
             return
@@ -481,10 +511,11 @@ def _read_package(pkg: _Pkg) -> DocxText:
             pos += 2
         chunks.append(text)
         entries.append({"start": pos, "end": pos + len(text), **entry})
+        sources.append(source)
         pos += len(text)
 
     for i, t in enumerate(body_paras, 1):
-        add(t, {"part": "body", "paragraph": i})
+        add(t, {"part": "body", "paragraph": i}, body_sources[i - 1])
     shown = {}
     for kind, notes in (("footnote", foot), ("endnote", end)):
         order: list[str] = []
@@ -494,7 +525,7 @@ def _read_package(pkg: _Pkg) -> DocxText:
         shown[kind] = len(order)
         for number, ref in enumerate(order, 1):
             for i, t in enumerate(notes[ref], 1):
-                add(t, {"part": kind, "note": number, "paragraph": i})
+                add(t, {"part": kind, "note": number, "paragraph": i}, note_sources[kind][ref][i - 1])
     counts.footnotes_unreferenced = n_foot - shown["footnote"]
     counts.endnotes_unreferenced = n_end - shown["endnote"]
 
@@ -502,7 +533,7 @@ def _read_package(pkg: _Pkg) -> DocxText:
     if not text.strip():
         raise Refused("the Word file holds no text that was read")
     return DocxText(text=text, map=entries, counts=counts, paragraphs=len(body_paras),
-                    footnotes=shown["footnote"], endnotes=shown["endnote"])
+                    footnotes=shown["footnote"], endnotes=shown["endnote"], sources=sources)
 
 
 def _n(count: int, one: str, many: str) -> str:

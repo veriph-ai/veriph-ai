@@ -906,7 +906,7 @@ def test_identity_attests_local_reasoning(monkeypatch):
     identity = verifier.identity
     assert identity.tier is ModelTier.REASONING
     assert identity.attest() == (
-        f"local/{MODEL} [reasoning] beacon-provisioned direct"
+        f"local/{MODEL} [reasoning] veriph-ai-provisioned direct"
     )
 
 

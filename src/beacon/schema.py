@@ -57,6 +57,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 # default None: the (start, end) of the claim's sentence in the text given to
 # `extract_claims`. The change is additive, with no enum change: every existing
 # consumer keeps working. `SCHEMA_VERSION` was not changed for it; it stays "0.3.0".
+# claim_anchors (2026-12-05, additive): `VerificationVerdict` gained the optional
+# output field `claim_anchors`, default None: where each claim's sentence, citations
+# and quotations, and each statutory citation, sit in the text the gate checked. It
+# is excluded from every dump, so no record, log or MCP result changes. Word
+# write-back reads it. `SCHEMA_VERSION` was not changed for it; it stays "0.3.0".
 SCHEMA_VERSION = "0.3.0"
 
 #: Below this, what remains of a sentence once its citations are removed is
@@ -521,6 +526,41 @@ class Claim(BaseModel):
         ),
     )
 
+    quote_citations: list[str | None] = Field(
+        default_factory=list,
+        description=(
+            "For each entry of `quoted_texts`, the citation it is bound to (an "
+            "`Authority.citation` of this claim), or None. The quote check tries a "
+            "bound quotation against that citation only. Empty means not bound: "
+            "every quotation is tried against every citation, as for a claim a "
+            "caller supplies. Before 2026-12-07 nothing was bound, and a sentence "
+            "splitter that merged two sentences let a Twombly quotation read "
+            "'confirmed' under Iqbal, from a dissent (Word run 2026-12-07)."
+        ),
+    )
+
+    quote_short_forms: list[str | None] = Field(
+        default_factory=list,
+        description=(
+            "For each entry of `quoted_texts`, the short-form citation it is credited "
+            "to (\"477 U.S. at 248\"), or None. Its `quote_citations` entry is then the "
+            "full citation the short form refers to, from `short_form_authorities`, or "
+            "None when it refers to none, and that quotation is not checked. Empty when "
+            "no quotation is credited to a short form. Before this field a short form "
+            "was skipped, and its quotation was tried against the next full citation "
+            "(Word run 2026-12-08)."
+        ),
+    )
+
+    short_form_authorities: list[Authority] = Field(
+        default_factory=list,
+        description=(
+            "Full citations given earlier in the document that a short form in this "
+            "claim refers to. Only the quote check reads them; the claim does not cite "
+            "them again, so no other check runs on them here."
+        ),
+    )
+
     bound_quotes: list[str] = Field(
         default_factory=list,
         description=(
@@ -561,6 +601,10 @@ class Claim(BaseModel):
             object.__setattr__(self, "quoted_text", self.quoted_texts[0])
         elif self.quoted_text and not self.quoted_texts:
             object.__setattr__(self, "quoted_texts", [self.quoted_text])
+        if self.quote_citations and len(self.quote_citations) != len(self.quoted_texts):
+            raise ValueError("quote_citations must give one entry per quoted_texts entry")
+        if self.quote_short_forms and len(self.quote_short_forms) != len(self.quoted_texts):
+            raise ValueError("quote_short_forms must give one entry per quoted_texts entry")
         return self
     locator: str | None = Field(
         default=None, description="Where in the output this appears (section, page, ¶)"
@@ -1002,7 +1046,7 @@ class Finding(BaseModel):
         default=None,
         description=(
             "Set when determination is FLAGGED. ADVISORY means FOR REVIEW: a model "
-            "marked it worth a second look and Beacon has decided nothing (0.3.0)."
+            "marked it worth a second look and veriph.ai has decided nothing (0.3.0)."
         ),
     )
     summary: str = Field(description="One line: what was found")
@@ -1293,7 +1337,7 @@ class VerificationRequest(BaseModel):
     output_text: str = Field(description="The text under review")
     claims: list[Claim] = Field(
         default_factory=list,
-        description="Pre-extracted claims. If empty, Beacon extracts them.",
+        description="Pre-extracted claims. If empty, veriph.ai extracts them.",
     )
     context: MatterContext = Field(default_factory=MatterContext)
     checks: list[CheckClass] | None = Field(
@@ -1375,6 +1419,49 @@ class CoverageNote(BaseModel):
         return self.examined > 0 and self.reached == self.examined
 
 
+class CitationAnchor(BaseModel):
+    """One citation as written, and its (start, end) in the text the gate checked."""
+
+    citation: str = Field(description="The citation as extracted (`Authority.citation`)")
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+
+
+class ClaimAnchor(BaseModel):
+    """Where one claim's sentence, citations and quotations sit in the checked text."""
+
+    sentence: tuple[int, int]
+    citations: list[CitationAnchor] = Field(default_factory=list)
+    quotes: list[tuple[int, int]] = Field(
+        default_factory=list,
+        description="Each checked quotation's (start, end), its quotation marks included",
+    )
+    quote_citations: list[str | None] = Field(
+        default_factory=list,
+        description="For each entry of `quotes`, the citation it is bound to, or None",
+    )
+
+
+class TextAnchors(BaseModel):
+    """Positions in the text the gate checked, for a caller that marks up the source document.
+
+    Offsets are into the CHECKED text: the output after the court-filing clean-up, which can
+    differ from `output_text`. `text_sha256` is that text's digest, so a caller can refuse
+    when its own text is not the one these offsets are into.
+    """
+
+    text_sha256: str
+    claims: dict[str, ClaimAnchor] = Field(default_factory=dict)
+    statutes: list[CitationAnchor] = Field(
+        default_factory=list,
+        description="Every place a statutory, regulatory or rule citation is written",
+    )
+    statutes_unplaced: list[str] = Field(
+        default_factory=list,
+        description="Statutory citations found with no end position, so not placed",
+    )
+
+
 class VerificationVerdict(BaseModel):
     """Output of the Submission Gate."""
 
@@ -1403,6 +1490,15 @@ class VerificationVerdict(BaseModel):
     audit_event_id: str
     schema_version: str = SCHEMA_VERSION
     completed_at: datetime = Field(default_factory=_utcnow)
+    claim_anchors: TextAnchors | None = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "Where each claim and statutory citation sits in the checked text. None when "
+            "the claims were supplied by the caller. Excluded from every dump: it is for "
+            "Word write-back, not for the record."
+        ),
+    )
 
     # --- Derived views ---
 

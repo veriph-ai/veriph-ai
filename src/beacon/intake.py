@@ -202,7 +202,9 @@ def run_intake(src: Path, out: Path) -> tuple[Path | None, dict]:
 
     # The corpus path read pdftotext through subprocess(text=True), whose universal newlines turn
     # CR LF and CR into LF BEFORE clean_text runs. Do the same, so the clean-up sees the same string.
-    cleaned = corpus_text.clean_text(text.replace("\r\n", "\n").replace("\r", "\n")).encode("utf-8")
+    # Intake runs the amended copy, which keeps a statute or reporter volume the port deletes; on
+    # every other page its text is the port's.
+    cleaned = corpus_text.clean_intake_text(text.replace("\r\n", "\n").replace("\r", "\n")).encode("utf-8")
     text_path = out / TEXT_NAME
     from beacon.private_files import open_private
 
@@ -217,8 +219,8 @@ def run_intake(src: Path, out: Path) -> tuple[Path | None, dict]:
         pages=facts["pages"],
         page_text_chars=counts,
         scan_min_chars=SCAN_MIN_CHARS,
-        cleaning={"name": "clean_text", "port": "beacon.corpus_text",
-                  "source_sha256": corpus_text.SOURCE_SHA256},
+        cleaning={"name": corpus_text.INTAKE_CLEANING_NAME, "port": "beacon.corpus_text",
+                  "source_sha256": corpus_text.SOURCE_SHA256, "amendment": corpus_text.INTAKE_AMENDMENT},
         text={"file": TEXT_NAME, "converter_output_sha256": _sha(raw), "bytes_sha256": _sha(cleaned),
               "checked_sha256": _sha(checked.encode("utf-8")),
               "content_digest": "sha256:" + _sha(checked.encode("utf-8"))},

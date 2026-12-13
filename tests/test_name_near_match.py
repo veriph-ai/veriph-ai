@@ -3,7 +3,7 @@
 1.0.0 reported every case-name disagreement the same way: "resolves to a real
 opinion — but the brief names it X, not Y". On the development set, 4 of 12
 false alarms were a party name misspelled by one letter or missing a word, with
-volume, page and year right (beacon-roadmap and beacon-derive, 2026-12-02).
+volume, page and year right (measured 2026-12-02).
 
 1.0.2 (ruling R2, 2026-12-04): the finding stays VERIFIED_WITH_MISMATCH
 at WARNING, so no run status changes. When the names differ by exactly one

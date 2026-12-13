@@ -371,7 +371,7 @@ class LocalOpenAIVerifier(Verifier):
             raise RuntimeError(netpolicy.LOCAL_HOST_OFF)
         if missing is not None:
             raise IndependenceViolation(
-                f"{missing} is unset. Beacon's local verifier requires its own "
+                f"{missing} is unset. veriph.ai's local verifier requires its own "
                 "endpoint; it will not borrow the caller's inference path."
             )
         async with self._lock:

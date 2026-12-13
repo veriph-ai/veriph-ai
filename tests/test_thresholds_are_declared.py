@@ -78,6 +78,7 @@ DECLARED: dict[str, tuple[float, str, str]] = {
     "beacon.checks.quote_integrity:_U_LEFT_PAD": (10, "claim", "amendment 2026-10-02"),
     "beacon.checks.quote_integrity:_U_CAP": (5, "claim", "amendment 2026-10-02"),  # anchor occurrences tried
     "beacon.checks.quote_integrity:_C4_PAD": (3, "claim", "pre-registered 2026-10-03"),  # source words padded each side of the condition-4 window
+    "beacon.checks.quote_integrity:_END_MIN_WORDS": (3, "claim", "end-mark fix 2026-12-12"),  # words a quotation must end on before its closing mark is compared with the source
     "beacon.decided_line:_HEAD": (4000, "claim", "3df382e 2026-09-02"),
     "beacon.declared_sources:MAX_SOURCE_BYTES": (5_000_000, "operational", "9884102 2026-11-18"),
     "beacon.declared_sources:MAX_WIKILINK_WALK_ENTRIES": (20_000, "operational", "2026-11-18, chosen not measured"),  # files and folders one wikilink entry's walk may visit; past it, not searched in full
@@ -119,6 +120,11 @@ DECLARED: dict[str, tuple[float, str, str]] = {
     "beacon.groundtruth.courtlistener:MIN_TEXT_FOR_ABSENCE_CLAIM": (1000, "claim", "8c56b2e 2026-08-20"),
     "beacon.groundtruth.courtlistener:MIN_TEXT_FOR_HOLDING_CLAIM": (2000, "claim", "7cea734 2026-08-21"),
     "beacon.groundtruth.courtlistener:MAX_CLAIMANTS_FOR_DISAMBIGUATION": (9, "claim", "d82cc19 2026-09-03"),
+    "beacon.groundtruth.courtlistener:DEFAULT_READ_TIMEOUT_S": (60.0, "operational", "timeout ruling 2026-12-06"),  # CourtListener reply wait, from 20 s
+    "beacon.groundtruth.courtlistener:MIN_READ_TIMEOUT_S": (5.0, "operational", "timeout ruling 2026-12-06"),  # lowest BEACON_COURTLISTENER_TIMEOUT used
+    "beacon.groundtruth.courtlistener:MAX_READ_TIMEOUT_S": (300.0, "operational", "timeout ruling 2026-12-06"),  # highest BEACON_COURTLISTENER_TIMEOUT used
+    "beacon.groundtruth.courtlistener:CONNECT_TIMEOUT_S": (10.0, "operational", "timeout ruling 2026-12-06"),  # connect wait, kept short
+    "beacon.annotate:MAX_ITEM_LINES": (3, "operational", "comment ruling 2026-12-06"),  # a long Word comment risks being ignored
     "beacon.groundtruth.courtlistener:MAX_OPINIONS_READ": (6, "claim", "API sub-opinion pick 2026-12-05"),  # how many listed opinions API mode reads for the court's own
     "beacon.groundtruth.courtlistener_quota:BOUNDARY_RETRY_AFTER": (5.0, "operational", "b2a89bd 2026-09-02"),  # transport: classifies a Retry-After, changes no verdict
     "beacon.groundtruth.courtlistener_quota:RESUME_SLOTS": (10, "operational", "35b6bed 2026-09-02"),  # transport: quota pacing
@@ -135,6 +141,7 @@ DECLARED: dict[str, tuple[float, str, str]] = {
     "beacon.schema:MAX_DECLARED_SOURCES": (50, "operational", "9884102 2026-11-18"),
     "beacon.textutil:MIN_QUOTE_CHARS": (20, "claim", "c4f4b94 2026-09-22"),
     "beacon.textutil:MAX_QUOTE_CHARS": (600, "claim", "7dfa8c6 2026-09-14"),
+    "beacon.textutil:_CURLY_SPAN_MAX": (600, "claim", "long-span guard 2026-12-07"),  # longest curly quotation quote integrity and attachment read; attribution reads up to MAX_ATTRIBUTED_QUOTE_CHARS
     "beacon.textutil:_FOOTER_REPEAT_MIN": (3, "claim", "8cedb50 2026-08-10"),
     "beacon.textutil:_PLEADING_THRESHOLD": (0.25, "claim", "5256d11 2026-08-10"),
     "beacon.textutil:_COLUMN_SUPPORT": (0.15, "claim", "7d36ea8 2026-08-10"),

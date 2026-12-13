@@ -301,7 +301,7 @@ def test_cli_and_mcp_build_the_gate_with_the_release_default(monkeypatch, tmp_pa
 def test_the_cli_prints_the_release_line(tmp_path) -> None:
     verdict = _run(tmp_path, _MustNotBeAsked())
     assert cli.not_checked_this_release_line(verdict) == (
-        "NOT CHECKED in this release: the holding check — Beacon does not "
+        "NOT CHECKED in this release: the holding check — veriph.ai does not "
         "judge how a brief states a cited case's holding."
     )
 
@@ -332,7 +332,7 @@ def test_the_release_strings_carry_no_accusing_term() -> None:
     texts = [
         not_checked_this_release_summary(HOLDING),
         NOT_CHECKED_THIS_RELEASE_BASIS,
-        "NOT CHECKED in this release: the holding check — Beacon does not "
+        "NOT CHECKED in this release: the holding check — veriph.ai does not "
         "judge how a brief states a cited case's holding.",
     ]
     for t in texts:

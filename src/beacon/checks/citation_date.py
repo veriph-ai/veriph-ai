@@ -103,6 +103,13 @@ class CitationDateCheck(Check):
                 resolution = await ctx.ground_truth.resolve(
                     cited.citation, need_text=True, asserted_name=cited.case_name or None
                 )
+                # Its own lookup (need_text and the name are in the cache key), so its own row:
+                # without it the audit log could not show where a year row's answer came from.
+                ctx.record_ground_truth(
+                    cited.citation,
+                    found=resolution.found,
+                    reason=resolution.unavailable_reason,
+                )
                 findings.append(self._grade(claim, cited, resolution, ctx))
         note = self._coverage_note(year_bearing, uncovered)
         if note is not None:
@@ -158,7 +165,7 @@ class CitationDateCheck(Check):
             f"their reporter series"
         )
         basis = (
-            f"Beacon rejects a year its citation cannot have — later than the "
+            f"veriph.ai rejects a year its citation cannot have — later than the "
             f"present, or earlier than the reporter series began. The second half "
             f"needs the series' first year, and the local table carries 33 "
             f"editions. {missed} citations here ({share:.1%}) name a series it "
@@ -265,7 +272,7 @@ class CitationDateCheck(Check):
                 f"not happened yet. No reporter table, record or lookup is "
                 f"involved in this finding: a decided case cannot carry a future "
                 f"year. If the filing prints a different year, the text given to "
-                f"Beacon was mis-extracted."
+                f"veriph.ai was mis-extracted."
             )
 
         # HALF TWO: before the reporter series existed. This one has a data
@@ -286,7 +293,7 @@ class CitationDateCheck(Check):
                 f"Reporter start dates come from `reporters_db`, corrected where "
                 f"this corpus contradicted it; a series absent from that table is "
                 f"not checked at all. If the filing prints a different year, the "
-                f"text given to Beacon was mis-extracted."
+                f"text given to veriph.ai was mis-extracted."
             )
         return None
 
@@ -305,6 +312,7 @@ class CitationDateCheck(Check):
                 "identity is not confirmed, and the year of a possibly-wrong case "
                 "is not evidence about the brief",
                 claim_id=claim.claim_id,
+                summary="Year not checked — the case could not be confirmed as the one cited",
                 about_citation=cited.citation,
                 reached=False,
             )
@@ -318,6 +326,7 @@ class CitationDateCheck(Check):
                 "citation, and the year of a possibly-wrong case is not evidence "
                 "about the brief",
                 claim_id=claim.claim_id,
+                summary="Year not checked — more than one decision may sit at this citation",
                 about_citation=cited.citation,
                 reached=False,
             )
@@ -360,6 +369,7 @@ class CitationDateCheck(Check):
             return self._unverified(
                 f"{cited.citation}: the opinion's Decided line could not be read, so the "
                 f"year is not compared with it; no determination on the year ({sources}).",
+                summary="Could not verify — the opinion's Decided line could not be read",
                 claim_id=claim.claim_id, about_citation=cited.citation,
                 reached=False,
             )
@@ -370,6 +380,7 @@ class CitationDateCheck(Check):
                     f"case can have ({named}) — the record is certainly wrong about its "
                     f"own date, and a record that cannot be right is not evidence against "
                     f"the brief's {ay}. The assertion is undetermined, not accused.",
+                    summary="Could not verify — every date in the case record is later than this year",
                     claim_id=claim.claim_id, about_citation=cited.citation,
                     reached=False,
                 )
@@ -406,6 +417,7 @@ class CitationDateCheck(Check):
                     f"({'date_filed' if ay == F else 'the key year'}) that disagrees "
                     f"with the opinion's own Decided line ({D}) — the record "
                     f"disagrees with itself, so this is not evidence against the brief",
+                    summary="Could not verify — the case record's dates disagree with each other",
                     claim_id=claim.claim_id, about_citation=cited.citation,
                     reached=False,
                 )
@@ -417,6 +429,7 @@ class CitationDateCheck(Check):
             f"date_filed ({F_as_recorded}{', impeached' if 'date_filed' in impeached else ''}) "
             f"is not corroborated by a key year ({K}) — no determination on the year "
             f"({sources})",
+            summary="Could not verify — the decision date could not be confirmed from the case record",
             claim_id=claim.claim_id, about_citation=cited.citation,
             reached=False,
         )

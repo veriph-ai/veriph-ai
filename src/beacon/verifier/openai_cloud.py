@@ -146,7 +146,7 @@ class OpenAICloudVerifier(LocalOpenAIVerifier):
             raise RuntimeError(netpolicy.MODEL_NETWORK_OFF)
         if missing is not None:
             raise IndependenceViolation(
-                f"{missing} is unset. Beacon's OpenAI verifier requires its own "
+                f"{missing} is unset. veriph.ai's OpenAI verifier requires its own "
                 "key and model; it will not borrow the caller's inference path."
             )
         return await super().adjudicate(

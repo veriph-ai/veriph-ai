@@ -107,7 +107,7 @@ REVIEW_READINGS: dict[str, str] = {
 }
 REVIEW_BASIS = (
     "An automated reading of the opinion did not confirm the proposition as this "
-    "sentence states it. Beacon has not decided whether the brief is right. Read "
+    "sentence states it. veriph.ai has not decided whether the brief is right. Read "
     "the cited passage."
 )
 CLEARED_BASIS = (
@@ -127,12 +127,12 @@ E1_RATES_PATH = Path(__file__).resolve().parent.parent / "data" / "e1_per_type.j
 E1_RATES_SHA256 = "22ee92e53bbde8cbd33fa27acccbf7b9b58ca500705620f6e4f0e9014a4c61bc"
 RATE_SENTENCE = (
     "In testing, this reading was given to {e1} of {n_clean} citations labeled "
-    "correct, and to {e2} of {n_pos} labeled problems. Measured on Beacon's "
+    "correct, and to {e2} of {n_pos} labeled problems. Measured on veriph.ai's "
     "development set with labels written by models; verifier {model}, prompt {qsha8}."
 )
 NO_ANSWER_RATE_SENTENCE = (
     "In testing, the verifier gave no answer on {nv} of {n_clean} citations labeled "
-    "correct. Measured on Beacon's development set with labels written by models; "
+    "correct. Measured on veriph.ai's development set with labels written by models; "
     "verifier {model}, prompt {qsha8}."
 )
 RATE_MISMATCH = "No measured rate for this verifier and prompt."

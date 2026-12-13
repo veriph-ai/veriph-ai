@@ -35,7 +35,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 
-from beacon.textutil import quoted_spans
+from beacon.textutil import long_curly_quoted_spans, quoted_spans
 
 #: Verbs and phrases that credit a passage to someone on their own: one of these
 #: counts straight after a name or a pronoun, and after a name with an
@@ -176,6 +176,8 @@ _POSSESSIVES = frozenset(["its", "his", "her", "their", "our", "my", "your"])
 _DETERMINER_BEFORE_RE = re.compile(r"\b(?:the|a|an)\s+$", re.I)
 
 #: A gerund is a heading or a noun phrase, not a speaker: "## Drafting notes".
+#: Many surnames end the same way (Streeting, Fleming, King), so the rule is
+#: narrower than "the last word ends in -ing": see `_is_gerund_phrase`.
 _GERUND_RE = re.compile(r"ing$", re.I)
 
 #: Subject first, cue second: `Maria Okafor said …`. A name or a pronoun may be
@@ -240,6 +242,17 @@ _DASH_ATTRIB_RE = re.compile(
     re.M,
 )
 
+#: The patterns whose name follows its cue (`said X`, `according to X`, `per X`,
+#: `— X`, `in X's own words`). A heading cannot stand there, so a one-word name
+#: ending in -ing after one of these cues is read as a name.
+_NAME_AFTER_CUE_PATTERNS = (
+    _INVERTED_RE,
+    _ACCORDING_TO_RE,
+    _PER_RE,
+    _DASH_ATTRIB_RE,
+    _IN_WORDS_RE,
+)
+
 #: How far from the cue a quotation may sit and still be the thing attributed.
 ANCHOR_WINDOW_CHARS = 200
 
@@ -252,26 +265,16 @@ ANCHOR_WINDOW_CHARS = 200
 #: bounds do not change.
 MAX_ATTRIBUTED_QUOTE_CHARS = 3000
 
-#: A curly quotation longer than `quoted_spans` reads. Curly marks have a
-#: direction and the body holds neither mark, so it cannot weld two quotations
-#: into one. It also holds no blank line: a long run between marks in different
-#: paragraphs is more likely two stray marks than one quotation.
-_LONG_CURLY_QUOTE_RE = re.compile(
-    rf"“((?:(?!\n[ \t]*\n)[^“”]){{601,{MAX_ATTRIBUTED_QUOTE_CHARS}}})”"
-)
-
 
 def _attribution_spans(text: str) -> list[tuple[int, int, str]]:
     """The quoted spans a credit may anchor to, in document order.
 
-    Every span `quoted_spans` finds, plus each curly quotation of 601 to
-    `MAX_ATTRIBUTED_QUOTE_CHARS` characters within one paragraph.
+    Every span `quoted_spans` finds, plus each longer curly quotation of up to
+    `MAX_ATTRIBUTED_QUOTE_CHARS` characters within one paragraph
+    (`long_curly_quoted_spans`).
     """
     spans = quoted_spans(text)
-    spans.extend(
-        (match.start(), match.end(), match.group(1))
-        for match in _LONG_CURLY_QUOTE_RE.finditer(text)
-    )
+    spans.extend(long_curly_quoted_spans(text, MAX_ATTRIBUTED_QUOTE_CHARS))
     return sorted(spans)
 
 #: A quotation in a *different sentence* is not what a cue attributes, however
@@ -333,15 +336,32 @@ def _line_of(text: str, index: int) -> int:
     return text.count("\n", 0, index) + 1
 
 
-def _classify_speaker(surface: str) -> tuple[str | None, bool]:
+def _is_gerund_phrase(tokens: list[str], name_after_cue: bool) -> bool:
+    """Whether the words read as a gerund phrase ("Drafting notes") rather than a name.
+
+    Only a phrase whose last word ends in -ing can be one. One such word before its
+    cue is a heading ("## Drafting notes"); after its cue (`said King`) it is a name.
+    Several words are a phrase only when the first word ends in -ing too ("Opening
+    Briefing notes"); otherwise they are a name ending in an -ing surname ("Wes
+    Streeting"). A one-word -ing surname before its cue ("King said") is still read
+    as a heading: a stated limit.
+    """
+    if not tokens or not _GERUND_RE.search(tokens[-1]):
+        return False
+    if len(tokens) == 1:
+        return not name_after_cue
+    return _GERUND_RE.search(tokens[0]) is not None
+
+
+def _classify_speaker(
+    surface: str, name_after_cue: bool = False
+) -> tuple[str | None, bool]:
     """Return (resolved name, is_attribution). Rejects sentence-openers."""
     cleaned = surface.strip()
     lowered = cleaned.lower()
     if lowered in _PRONOUNS:
         return None, True
-    if lowered in _POSSESSIVES or _GERUND_RE.search(
-        cleaned.split()[-1] if cleaned.split() else ""
-    ):
+    if lowered in _POSSESSIVES or _is_gerund_phrase(cleaned.split(), name_after_cue):
         return None, False
     first = lowered.split()[0] if lowered.split() else ""
     # A lone sentence-opener is not a speaker. A multi-token phrase beginning
@@ -410,7 +430,9 @@ def extract_attributions(text: str) -> list[AttributionClaim]:
     for pattern in patterns:
         for match in pattern.finditer(text):
             surface = match.group("name")
-            speaker, is_attribution = _classify_speaker(surface)
+            speaker, is_attribution = _classify_speaker(
+                surface, name_after_cue=pattern in _NAME_AFTER_CUE_PATTERNS
+            )
             if not is_attribution:
                 continue
             if pattern is _APPOSITIVE_RE and _pronoun_takes_no_appositive(speaker):

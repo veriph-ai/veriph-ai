@@ -31,7 +31,7 @@ from pathlib import Path
 
 import httpx
 
-from beacon import netpolicy
+from beacon import legacy_names, netpolicy
 from beacon.private_files import make_dirs, open_private
 from beacon.groundtruth.courtlistener import (
     GroundTruthSource,
@@ -218,7 +218,7 @@ class DocumentCorpusSource(GroundTruthSource):
         self._roots = [Path(r).expanduser() for r in (search_roots or [])]
         self._snapshots = Path(
             snapshot_dir
-            or os.environ.get("BEACON_SNAPSHOT_DIR", "~/.cache/beacon/snapshots")
+            or os.environ.get("BEACON_SNAPSHOT_DIR", str(legacy_names.snapshot_dir()))
         ).expanduser()
         self._client = client
         self._owns_client = client is None

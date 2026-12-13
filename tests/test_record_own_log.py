@@ -162,8 +162,9 @@ def test_without_a_record_the_log_is_where_it_was(ready, tmp_path, monkeypatch):
     (tmp_path / "brief.txt").write_text(TEXT, encoding="utf-8")
     for n in (1, 2):
         assert cli.main(["check", "brief.txt"]) in cli.EXIT_CODES.values()
-    assert AuditLog("beacon-audit.jsonl").verify_chain() == []
-    assert len({r.correlation_id for r in AuditLog("beacon-audit.jsonl")}) == 2
+    assert AuditLog("veriph-ai-audit.jsonl").verify_chain() == []
+    assert len({r.correlation_id for r in AuditLog("veriph-ai-audit.jsonl")}) == 2
+    assert not (tmp_path / "beacon-audit.jsonl").exists()
     assert not list(tmp_path.glob("*.audit.jsonl"))
 
 

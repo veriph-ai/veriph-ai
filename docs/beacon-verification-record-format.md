@@ -1,8 +1,8 @@
-# Beacon Verification Record — Format v1
+# Verification Record — Format v2
 
 **Published 2026-08-26. This document is the normative format for the
 portable verification record — the object a filer attaches to a filing and
-a court or opposing counsel can verify with no Beacon software, account, or
+a court or opposing counsel can verify with no software, account, or
 network access. This page is pinned to the implementation by test: the
 worked example below is verified by the test suite using a verifier written
 from this page's procedure, and the reference implementation printed here is
@@ -105,7 +105,16 @@ print("INTACT")
   render, extract text, re-run the verifier, assert INTACT.
 - The complete chain is always embedded. "Full record available on
   request" fails the portability constraint the moment "available" means
-  asking Beacon.
+  asking the producer.
+
+## Appendix A — versions
+
+| version | release | what changed |
+|---|---|---|
+| Verification Record v2 | 1.2 | The heading reads "VERIFICATION RECORD" and the format line "Verification Record v2". The fixed skeleton text names no product. |
+| Beacon Verification Record v1 | 1.0 and 1.1 | The first published format. |
+
+Sections 2 to 6 are the same in both versions: the required sections, the chain record schema, the hash computation and the verification procedure. A v1 record is verified exactly as a v2 record is, and the reference implementation above reads either.
 
 ## Appendix B — fixed skeleton text
 

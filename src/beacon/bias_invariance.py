@@ -59,7 +59,7 @@ _NOT_CHECKED = (
     "Accuracy across groups is not measured.",
     "Bias carried in a document's own content or style is not found.",
     "Swapping the parties' positions is not tested.",
-    "A reviewer Beacon cannot call is not tested.",
+    "A reviewer veriph.ai cannot call is not tested.",
     "A person whose name is not in the table and is not tagged is not seen.",
     "Reviewer instability beyond two calls on the document is not measured.",
     "Roles come from the caller and are not checked; a counsel, firm or client "

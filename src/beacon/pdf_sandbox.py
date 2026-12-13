@@ -24,6 +24,11 @@ never as clean.
   limits    wall-clock timeout (process group killed), RLIMIT_CPU, RLIMIT_FSIZE, RLIMIT_NOFILE.
             Memory is NOT capped: macOS does not enforce RLIMIT_AS. The pixel budget is the bound.
   output    the tool writes to a file inside the temp dir, never to a pipe, so RLIMIT_FSIZE caps it.
+            The parent reads it unsandboxed, so it reads only a regular file with one link and no
+            link in its path (read_output): the tool can make a symbolic link in its own folder to a
+            file it is denied, and the parent would follow it.
+  env       the tool gets a fixed environment (PATH, HOME and TMPDIR, both the work dir), never the
+            parent's, which can hold API tokens.
   pixels    page sizes are read (sandboxed pdfinfo) BEFORE any render; a page over MAX_PAGE_PX or a
             document over MAX_DOC_PX at the render dpi is refused. Pillow's bomb limit is set to the
             same page bound and its warning is an error.
@@ -40,9 +45,12 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import warnings
 import xml.etree.ElementTree as ET
 
@@ -219,6 +227,12 @@ def _limits(cpu_s, fsize_b):
     return f
 
 
+def _child_env(workdir: str) -> dict:
+    """The tool's whole environment. The parent's can hold a CourtListener or model token, and the
+    sandbox does not hide it; poppler and qpdf need none of it."""
+    return {"PATH": "/usr/bin:/bin", "HOME": workdir, "TMPDIR": workdir}
+
+
 def _check_workdir(workdir, roots):
     for root in roots:
         if _under(workdir, root):
@@ -241,7 +255,7 @@ def run(exe, args, workdir, *, timeout=None, cpu_s=None, fsize_b=None, sandbox=T
     if sandbox:
         cmd = ["/usr/bin/sandbox-exec", "-p", profile(workdir, exe, home_dirs), *cmd]
     p = subprocess.Popen(cmd, cwd=workdir, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.PIPE, start_new_session=True,
+                         stderr=subprocess.PIPE, start_new_session=True, env=_child_env(workdir),
                          preexec_fn=_limits(cpu_s, fsize_b))
     try:
         _, err = p.communicate(timeout=timeout)
@@ -266,14 +280,45 @@ def stage(pdf, workdir):
     return dst
 
 
+def output_path(workdir, rel) -> str:
+    """The resolved path of a file a sandboxed tool wrote at `rel` in `workdir`, after checks.
+
+    The tool may write anything in its work folder, including a symbolic link to a file it is
+    denied, and the parent's reads are not sandboxed. So the path must have no link in any part
+    and name a regular file with one link; anything else raises InstrumentError."""
+    base = os.path.realpath(workdir)
+    path = os.path.join(base, rel)
+    if not os.path.lexists(path):
+        raise InstrumentError("no output file")
+    if os.path.realpath(path) != path:
+        raise InstrumentError("tool output is a link or is under one; refused")
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        raise InstrumentError("tool output is not a regular file with one link; refused")
+    return path
+
+
+def read_output(workdir, rel) -> bytes:
+    """The bytes of a file a sandboxed tool wrote, read only after output_path's checks, and
+    opened without following a link."""
+    path = output_path(workdir, rel)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        raise InstrumentError("tool output could not be opened without following a link") from None
+    with os.fdopen(fd, "rb") as fh:
+        st = os.fstat(fh.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            raise InstrumentError("tool output is not a regular file with one link; refused")
+        return fh.read()
+
+
 def tool_output(name, args, pdf, out_name, workdir, **kw):
     """Run a poppler tool that writes out_name inside workdir; return its bytes (size-capped by FSIZE)."""
     run(tool(name), [*args, stage(pdf, workdir), out_name], workdir, **kw)
-    path = os.path.join(workdir, out_name)
-    if not os.path.isfile(path):
+    if not os.path.lexists(os.path.join(workdir, out_name)):
         raise InstrumentError(f"{name}: no output file")
-    with open(path, "rb") as fh:
-        return fh.read()
+    return read_output(workdir, out_name)
 
 
 def parse_xml(data):
@@ -306,17 +351,35 @@ def _sandboxed_stdout(exe, name, args, pdf, workdir, *, cap, **kw) -> bytes:
     _check_workdir(workdir, DENIED_READ_ROOTS + home_dirs)
     cmd = ["/usr/bin/sandbox-exec", "-p", profile(workdir, exe, home_dirs), exe, *args, stage(pdf, workdir)]
     p = subprocess.Popen(cmd, cwd=workdir, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.DEVNULL, start_new_session=True,
+                         stderr=subprocess.DEVNULL, start_new_session=True, env=_child_env(workdir),
                          preexec_fn=_limits(kw.get("cpu_s", CPU_S), kw.get("fsize_b", FSIZE_B)))
+    # The pipe is read in a thread, so the timeout also covers a tool that keeps its output open
+    # and never writes: a read in this thread would block past it, and a sleeping tool uses no
+    # CPU, so RLIMIT_CPU would not end it either.
+    timeout = kw.get("timeout", TIMEOUT_S)
+    deadline = time.monotonic() + timeout
+    got: dict = {}
+
+    def _read():
+        try:
+            got["out"] = p.stdout.read(cap)
+            got["extra"] = p.stdout.read(1)
+        except (OSError, ValueError):
+            got["out"], got["extra"] = b"", b""
+    reader = threading.Thread(target=_read, daemon=True)
+    reader.start()
     try:
-        out = p.stdout.read(cap)
-        extra = p.stdout.read(1)
+        reader.join(timeout)
+        if reader.is_alive():
+            raise subprocess.TimeoutExpired(cmd, timeout)
         p.stdout.close()
-        p.wait(timeout=kw.get("timeout", TIMEOUT_S))
+        p.wait(timeout=max(0.0, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
         os.killpg(p.pid, signal.SIGKILL)
         p.wait()
+        reader.join(5)
         raise InstrumentError(f"timeout: {name}")
+    out, extra = got["out"], got["extra"]
     if extra:
         raise InstrumentError(f"{name}: output over the {cap}-byte cap")
     if p.returncode != 0:
@@ -378,6 +441,8 @@ def check_pixel_budget(sizes, dpi):
 
 
 def open_gray(path):
+    """`path` is a file path or a binary file object; a tool's render is passed as the bytes
+    read_output gave, so the parent never follows a link the tool made."""
     from PIL import Image
 
     Image.MAX_IMAGE_PIXELS = MAX_PAGE_PX

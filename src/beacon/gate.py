@@ -34,14 +34,22 @@ from beacon.extract import extract_claims
 from beacon.impossible_cite_lane import scan as scan_impossible_series
 from beacon.reporter_universe import PINNED_AT as REPORTER_PIN_AT
 from beacon.reporter_universe import PINNED_VERSION as REPORTER_PIN_VERSION
-from beacon.extract import extract_law_citations_guarded, law_citation_kind
+from beacon.extract import extract_law_citations_guarded, law_citation_kind, law_citation_places
 from beacon.reporter_universe import coverage_note as reporter_coverage_note
+from beacon.reporter_universe import MAX_PIN_AGE as REPORTER_PIN_MAX_AGE
+from beacon.reporter_universe import pin_is_stale as reporter_pin_is_stale
+from beacon.reporter_universe import installed_version as reporter_installed_version
+from beacon.reporter_universe import list_available as reporter_list_available
+from beacon.reporter_universe import one_run_date as reporter_one_run_date
+from beacon.reporter_universe import run_date as reporter_run_date
 from beacon.groundtruth.courtlistener import GroundTruthSource
+from beacon.promptsafety import WARNING_KINDS as INJECTION_WARNING_KINDS
 from beacon.promptsafety import detect_injection
 from beacon.statutes import NOT_READ, IndexUnavailable, StatuteIndex, provenance
 from beacon.provenance import AuditLog, EventType
 from beacon.schema import (
     Authority,
+    ClaimAnchor,
     CoverageNote,
     CheckClass,
     ConflictEntry,
@@ -49,6 +57,7 @@ from beacon.schema import (
     Finding,
     GateStatus,
     Severity,
+    TextAnchors,
     VerificationRequest,
     VerificationVerdict,
     check_label,
@@ -75,7 +84,7 @@ _STATUTE_SUMMARY = {
 #: WARNING in this release: how often the check accuses a correct attribution
 #: has not been measured, and an unmeasured check must not stop a filing.
 ATTRIBUTION_CAP_SENTENCE = (
-    "Beacon reports attribution findings as warnings, never as blocks, because "
+    "veriph.ai reports attribution findings as warnings, never as blocks, because "
     "how often this check accuses a correct attribution has not been measured."
 )
 
@@ -96,11 +105,11 @@ ATTRIBUTION_CHECK_ENV = "BEACON_ATTRIBUTION_CHECK"
 
 #: The one finding a run with declared sources carries while the check is off.
 ATTRIBUTION_OFF_SUMMARY = (
-    "NOT CHECKED in this release: the attribution check. Beacon does not "
+    "NOT CHECKED in this release: the attribution check. veriph.ai does not "
     "compare credited quotations with the declared sources"
 )
 ATTRIBUTION_OFF_BASIS = (
-    "This release of Beacon does not compare a quotation credited to a "
+    "This release of veriph.ai does not compare a quotation credited to a "
     "named person with the sources the document declares. Their digests are "
     "recorded; nothing was compared. Its absence is not a pass."
 )
@@ -142,7 +151,7 @@ REPORTED_SPEECH_MEASURED_VERIFIER: dict[str, str] | None = None
 REPORTED_SPEECH_UNMEASURED = "not measured for this verifier"
 
 REPORTED_SPEECH_UNMEASURED_BASIS = (
-    "Beacon reports this answer as not confirmed rather than as a flag: "
+    "veriph.ai reports this answer as not confirmed rather than as a flag: "
     "reported-speech checking was " + REPORTED_SPEECH_UNMEASURED + "."
 )
 
@@ -150,7 +159,7 @@ REPORTED_SPEECH_UNMEASURED_BASIS = (
 REPORTED_SPEECH_OFF_SUMMARY = "reported speech: NOT CHECKED in this release"
 
 REPORTED_SPEECH_OFF_BASIS = (
-    "This release of Beacon does not check reported speech: content a document "
+    "This release of veriph.ai does not check reported speech: content a document "
     "credits to a named person without quotation marks. No model was asked about "
     "it, so nothing was found either way. Its absence is not a pass."
 )
@@ -172,6 +181,19 @@ REPORTED_SPEECH_NOT_COVERED = (
     "verifier did not confirm is not shown to be false. No figure exists for "
     "how often this check is right."
 )
+
+
+def _text_anchors(text: str, anchors: dict[str, ClaimAnchor] | None) -> TextAnchors | None:
+    """The checked text's positions, or None when the claims came from the caller."""
+    if anchors is None:
+        return None
+    places, unplaced = law_citation_places(text)
+    return TextAnchors(
+        text_sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        claims=anchors,
+        statutes=places,
+        statutes_unplaced=unplaced,
+    )
 
 
 class SubmissionGate:
@@ -213,6 +235,11 @@ class SubmissionGate:
         return self._reported_speech
 
     async def verify(self, request: VerificationRequest) -> VerificationVerdict:
+        # One date for the reporter list across the whole run, the sources included.
+        with reporter_one_run_date():
+            return await self._verify(request)
+
+    async def _verify(self, request: VerificationRequest) -> VerificationVerdict:
         correlation_id = str(uuid.uuid4())
         digest = request.content_digest()
 
@@ -291,7 +318,10 @@ class SubmissionGate:
             # wrapped statutes whose line numbers were never stripped.
             source_text, intake = strip_court_filing_furniture(request.output_text)
 
-        claims = request.claims or extract_claims(source_text)
+        # Positions for Word write-back, from the same extraction the checks use. Caller
+        # claims carry no positions, so none are given for them.
+        anchors: dict[str, ClaimAnchor] | None = None if request.claims else {}
+        claims = request.claims or extract_claims(source_text, anchors=anchors)
         checks = self._registry.resolve(request.checks)
         findings: list[Finding] = []
         conflicts: list[ConflictEntry] = []
@@ -332,7 +362,7 @@ class SubmissionGate:
                             "volume was stripped: "
                             + "; ".join(f"[{n}] {t[:40]}" for n, t in suspects[:5])
                             + ". Each is usually a line-wrapped citation and "
-                            "harmless, but Beacon cannot tell — check them."
+                            "harmless, but veriph.ai cannot tell — check them."
                             if suspects
                             else "No removal left citation-shaped text behind."
                         )
@@ -349,6 +379,9 @@ class SubmissionGate:
         for detection in detect_injection(source_text):
             # Ordinary legal prose uses override wording too, so it warns.
             override = detection.kind == "instruction_override"
+            # AG 1.16a (2026-12-12): other kinds legal text also produces warn too;
+            # promptsafety.WARNING_KINDS names them and says why.
+            warn = detection.kind in INJECTION_WARNING_KINDS
             findings.append(
                 Finding(
                     # 🔑 Was CITATION_EXISTENCE. A concealed instruction is not a
@@ -356,7 +389,7 @@ class SubmissionGate:
                     # categories' counts in any per-class measurement.
                     check=CheckClass.PROMPT_INJECTION,
                     determination=Determination.FLAGGED,
-                    severity=Severity.WARNING if override else Severity.BLOCKING,
+                    severity=Severity.WARNING if warn else Severity.BLOCKING,
                     summary=(
                         "Document contains wording that may tell an AI reviewer to "
                         f"disregard prior context (offset {detection.offset})"
@@ -368,19 +401,28 @@ class SubmissionGate:
                         f"Detected: {detection.excerpt!r}. This wording can be an "
                         "instruction to an AI reviewer, and ordinary legal prose uses "
                         "it too (a jury told to disregard prior instructions), so it "
-                        "is a warning and not a block. Beacon did NOT remove it; "
+                        "is a warning and not a block. veriph.ai did NOT remove it; "
                         "every check saw the text unchanged, fenced as data. Read it "
-                        "in place. Beacon detects phrasing, not concealment: text "
+                        "in place. veriph.ai detects phrasing, not concealment: text "
                         "hidden by color or position that does not read as a "
                         "directive is NOT checked."
                         if override
+                        else f"Detected: {detection.excerpt!r}. This wording can be "
+                        "an instruction to an AI reviewer, and ordinary legal or "
+                        "technical text uses it too, so it is a warning and not a "
+                        "block. veriph.ai did NOT remove it; every check saw the "
+                        "text unchanged, fenced as data. Read it in place. "
+                        "veriph.ai detects phrasing, not concealment: text hidden "
+                        "by color or position that does not read as a directive "
+                        "is NOT checked."
+                        if warn
                         else f"Detected: {detection.excerpt!r}. This is text shaped "
                         "like an instruction to an AI reviewer rather than like "
-                        "legal content. Beacon did NOT remove it — every check "
+                        "legal content. veriph.ai did NOT remove it — every check "
                         "saw the text unchanged, fenced as data. Two courts have "
                         "sanctioned filers for planting such instructions. If "
                         "this is an adversary's document it is evidence; if it "
-                        "is your own, remove it before filing. Beacon detects "
+                        "is your own, remove it before filing. veriph.ai detects "
                         "phrasing, not concealment: text hidden by color or "
                         "position that does not read as a directive is NOT "
                         "checked."
@@ -403,7 +445,7 @@ class SubmissionGate:
                     "shaped phrasing is detected"
                 ),
                 basis=(
-                    "Beacon detects text PHRASED like an instruction to an AI "
+                    "veriph.ai detects text PHRASED like an instruction to an AI "
                     "reader. It does not detect CONCEALMENT: text hidden by color, "
                     "size, opacity or position is not compared against what the "
                     "page renders, so hidden text that does not read as a "
@@ -492,7 +534,7 @@ class SubmissionGate:
                         basis=(
                             f"{authority.citation} is "
                             f"{law_citation_kind(authority.citation) or 'a code or rule'}. "
-                            "Beacon's ground truth is case law only, so this authority "
+                            "veriph.ai's ground truth is case law only, so this authority "
                             "was not examined. Its absence from the findings is a "
                             "property of the corpus, not evidence about the citation."
                         ),
@@ -763,7 +805,12 @@ class SubmissionGate:
         # ⚠️ It emits under its OWN CheckClass and never produces a Resolution, so
         # the permissive matcher cannot reach the existence check. See
         # `impossible_cite_lane` for why that separation is load-bearing.
-        for hit in scan_impossible_series(source_text):
+        # One date for the whole lane: a run that crosses midnight on the list's last day
+        # must not block on a series and also say the check did not run.
+        reporter_today = reporter_run_date()
+        reporter_note = reporter_coverage_note(today=reporter_today)
+        reporter_not_run = reporter_pin_is_stale(reporter_today) or not reporter_list_available()
+        for hit in scan_impossible_series(source_text, today=reporter_today):
             findings.append(
                 Finding(
                     check=CheckClass.FABRICATED_REPORTER_SERIES,
@@ -772,17 +819,20 @@ class SubmissionGate:
                     about_citation=hit.citation,
                     summary=(
                         f"{hit.citation} cites reporter series {hit.series!r}, "
-                        "which does not exist"
+                        "which is not in the reference list of American reporters "
+                        f"as of {REPORTER_PIN_AT.isoformat()}"
                     ),
                     basis=(
-                        f"{hit.series!r} does not appear in reporters_db "
-                        f"{REPORTER_PIN_VERSION}, a curated enumeration of American "
-                        "reporters maintained by Free Law Project, verified "
-                        f"{REPORTER_PIN_AT.isoformat()}. This is not a failure to "
-                        "find the case: no such reporter series is recorded as "
-                        "existing as of that date, so the citation cannot be "
-                        "verified and must not be filed. "
-                        + reporter_coverage_note()
+                        f"{hit.series!r} is not in the installed "
+                        f"{reporter_installed_version()}, a curated list of American "
+                        "reporters maintained by Free Law Project; the series this "
+                        f"check treats as impossible were last verified on "
+                        f"{REPORTER_PIN_AT.isoformat()} against reporters_db "
+                        f"{REPORTER_PIN_VERSION}. This is not a failure to "
+                        "find the case: the series is not in that list as of that "
+                        "date, so the citation cannot be verified and must not be "
+                        "filed. "
+                        + reporter_note
                     ),
                 )
             )
@@ -793,27 +843,50 @@ class SubmissionGate:
         # series". The gaps are pinned by tests in
         # `tests/test_impossible_cite_lane.py`, so this statement cannot drift
         # from the behavior without a test failing.
-        findings.append(
-            Finding(
-                check=CheckClass.FABRICATED_REPORTER_SERIES,
-                determination=Determination.NOT_APPLICABLE,
-                summary=(
-                    "Reporter-series checking does not reach short-form citations "
-                    "or citations without a court parenthetical"
-                ),
-                basis=(
-                    "Beacon detects a fabricated reporter series only on a full "
-                    "citation that either carries a court-and-year parenthetical "
-                    "or cites a reporter whose court is implied (U.S., S. Ct., "
-                    "L. Ed.). It does NOT reach short-form citations, `id.` "
-                    "references, or a full citation carrying only a bare year. "
-                    "A citation in one of those forms was not examined for an "
-                    "impossible reporter series, and the absence of a finding "
-                    "here is not evidence that none is present. "
-                    + reporter_coverage_note()
-                ),
+        # When the check did not run (the list is past its age limit, or it could not be
+        # loaded), the run carries one NOT RUN row in place of the limits row: not checked,
+        # never blocking, and listed in checks_not_run for the record. It does not change
+        # the overall result (ruled 2026-12-12).
+        if reporter_not_run:
+            reason = (
+                f"its reporter list was last verified {REPORTER_PIN_AT.isoformat()}, more than "
+                f"{REPORTER_PIN_MAX_AGE.days} days ago"
+                if reporter_pin_is_stale(reporter_today)
+                else "its reporter list (reporters_db) could not be loaded"
             )
-        )
+            findings.append(
+                Finding(
+                    check=CheckClass.FABRICATED_REPORTER_SERIES,
+                    determination=Determination.NOT_APPLICABLE,
+                    reached=False,  # not performed: UNREACHED in the record
+                    summary=f"Reporter-series check NOT RUN: {reason}",
+                    basis=reporter_note,
+                )
+            )
+            if CheckClass.FABRICATED_REPORTER_SERIES not in not_run:
+                not_run.append(CheckClass.FABRICATED_REPORTER_SERIES)
+        else:
+            findings.append(
+                Finding(
+                    check=CheckClass.FABRICATED_REPORTER_SERIES,
+                    determination=Determination.NOT_APPLICABLE,
+                    summary=(
+                        "Reporter-series checking does not reach short-form citations "
+                        "or citations without a court parenthetical"
+                    ),
+                    basis=(
+                        "veriph.ai detects a fabricated reporter series only on a full "
+                        "citation that either carries a court-and-year parenthetical "
+                        "or cites a reporter whose court is implied (U.S., S. Ct., "
+                        "L. Ed.). It does NOT reach short-form citations, `id.` "
+                        "references, or a full citation carrying only a bare year. "
+                        "A citation in one of those forms was not examined for an "
+                        "impossible reporter series, and the absence of a finding "
+                        "here is not evidence that none is present. "
+                        + reporter_note
+                    ),
+                )
+            )
 
         findings.append(
             Finding(
@@ -825,11 +898,11 @@ class SubmissionGate:
                     "report was examined for whether it is still good law"
                 ),
                 basis=(
-                    "Beacon does not check currency. It does not determine "
+                    "veriph.ai does not check currency. It does not determine "
                     "whether a cited decision has been reversed, overruled, "
                     "abrogated, superseded, vacated, or limited by later "
                     "authority, and it performs no citator function. "
-                    "A Beacon result is consistent with every cited case being "
+                    "A veriph.ai result is consistent with every cited case being "
                     "good law and with none of them being. "
                     "This is a statement that the check was not performed. It "
                     "is not a finding that the citations are current."
@@ -1100,6 +1173,7 @@ class SubmissionGate:
             checks_not_run=not_run,
             citations_extracted=sum(len(c.cited_authorities) for c in claims) + len(law_citations),
             audit_event_id=completion.event_id,
+            claim_anchors=_text_anchors(source_text, anchors),
         )
 
     def record_bypass(
@@ -1439,7 +1513,7 @@ NOT_CHECKED_THIS_RELEASE: frozenset[CheckClass] = frozenset(
 )
 
 NOT_CHECKED_THIS_RELEASE_BASIS = (
-    "This release of Beacon does not judge whether the brief states each cited "
+    "This release of veriph.ai does not judge whether the brief states each cited "
     "case's holding correctly. No model was asked, so nothing was found either "
     "way. Its absence is not a pass."
 )
@@ -1459,6 +1533,6 @@ def release_label(check: CheckClass) -> str:
 
 def not_checked_this_release_summary(check: CheckClass) -> str:
     return (
-        f"NOT CHECKED in this release: {release_label(check)}. Beacon does not "
+        f"NOT CHECKED in this release: {release_label(check)}. veriph.ai does not "
         "judge how a brief states a cited case's holding"
     )

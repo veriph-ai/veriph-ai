@@ -58,6 +58,9 @@ def _mock_async_client(monkeypatch, handler, seen):
     def factory(**kw):
         seen.append(dict(kw))
         kw.pop("timeout", None)
+        # The mock replaces the module's transport, the CourtListener ledger's included;
+        # `seen` still records that one was passed.
+        kw.pop("transport", None)
         return real(transport=httpx.MockTransport(handler), **kw)
 
     monkeypatch.setattr(httpx, "AsyncClient", factory)

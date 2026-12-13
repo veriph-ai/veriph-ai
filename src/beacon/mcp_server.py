@@ -94,7 +94,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 from pydantic.json_schema import WithJsonSchema
 
-from beacon import user_settings
+from beacon import legacy_names, user_settings
 from beacon.call_log import CallLog
 from beacon.lookup_service import _stderr_line
 from beacon.mcp_auth import (
@@ -271,10 +271,10 @@ if not any(isinstance(existing, _ToolErrorLogFilter) for existing in _sdk_logger
     _sdk_logger.addFilter(_ToolErrorLogFilter())
 
 INSTRUCTIONS = """\
-Beacon independently verifies AI-generated legal work product before it is filed.
+veriph.ai independently verifies AI-generated legal work product before it is filed.
 
 Call it as a gate: draft with whatever model you like, then verify before the
-output becomes a filing, a production, or a record. Beacon does not draft, does
+output becomes a filing, a production, or a record. veriph.ai does not draft, does
 not research, and does not tell you what to argue.
 
 What it is good for: catching a citation that does not exist, and controlling
@@ -283,9 +283,9 @@ brief states a cited case's holding: that check does not run, asks no model, and
 is listed in checks_not_run.
 
 Read verdicts literally. `blocked` means something must be fixed before filing.
-`warning` frequently means Beacon could not verify something — an unverified
+`warning` frequently means veriph.ai could not verify something — an unverified
 claim is not a passed claim. `ready_for_review` means the run completed and found
-nothing wrong in what it checks, and some checks did not run. Beacon never
+nothing wrong in what it checks, and some checks did not run. veriph.ai never
 asserts that a document is correct; it reports what it checked, against what,
 and what it found.
 """
@@ -308,9 +308,9 @@ and what it found.
 #: the token has no `sub`, and can never take this value.
 STDIO_KEY_ID = "stdio-unauthenticated"
 
-#: `BEACON_CALL_LOG`, read at each write, and the default beside it.
+#: `BEACON_CALL_LOG`, read at each write. Its default is `legacy_names.call_log()`:
+#: ./veriph-ai-call-log, or through 1.2 an existing ./beacon-call-log.
 _CALL_LOG_ENV = "BEACON_CALL_LOG"
-_DEFAULT_CALL_LOG = "./beacon-call-log"
 
 _call_log: CallLog | None = None
 _call_log_path: str | None = None
@@ -325,7 +325,7 @@ def _get_call_log() -> CallLog:
     built.
     """
     global _call_log, _call_log_path
-    path = os.environ.get(_CALL_LOG_ENV, _DEFAULT_CALL_LOG)
+    path = os.environ.get(_CALL_LOG_ENV, legacy_names.call_log())
     if _call_log is None or path != _call_log_path:
         _call_log = CallLog(path)
         _call_log_path = path
@@ -582,7 +582,7 @@ _built_without_token: dict[int, bool] = {}
 def _audit_log_path() -> str:
     """`BEACON_AUDIT_LOG`, else `audit.jsonl` in the per-user data folder (W-TOKEN K7):
     Claude desktop's working folder is not known to be writable. The CLI's default,
-    `./beacon-audit.jsonl`, is unchanged."""
+    `./veriph-ai-audit.jsonl`, is unchanged."""
     env = os.environ.get("BEACON_AUDIT_LOG")
     if env:
         return env
@@ -648,7 +648,7 @@ def _get_audit() -> AuditLog:
 #: response so a reader who never opened the tool description still gets it.
 CHAIN_NOTICE = (
     "The hash chain detects accidental corruption, reordering, mid-chain deletion, "
-    "and edits made without re-running Beacon's own hashing. It is an unkeyed "
+    "and edits made without re-running veriph.ai's own hashing. It is an unkeyed "
     "SHA-256 chain: it does NOT defend against the log's own writer or any party "
     "with write access to the file, and nothing commits to its length or tip. Do "
     "not present it as proof the log was not altered by its custodian."
@@ -1225,7 +1225,7 @@ async def _run(
     title="Verify a filing before submission",
     annotations=_READ_ONLY,
     description=(
-        "Run Beacon's verification gate over a draft brief, motion, or memo "
+        "Run veriph.ai's verification gate over a draft brief, motion, or memo "
         "before it is filed. What each check does, and its limit:\n"
         "- Cited cases are checked for existence against CourtListener, a free "
         "public corpus whose coverage of state trial courts and very recent "
@@ -1234,7 +1234,7 @@ async def _run(
         "- U.S.C. and C.F.R. sections are checked for existence only, and only "
         "when a statute index is installed. Their text is never compared with "
         "the draft, and other codes and rules are not examined.\n"
-        "- Beacon does NOT check whether the draft states a cited case's holding "
+        "- veriph.ai does NOT check whether the draft states a cited case's holding "
         "correctly in this release: the holding check does not run, and no model "
         "is asked. It is listed in checks_not_run on every call.\n"
         "- Controlling adverse authority is searched only when a jurisdiction "
@@ -1252,9 +1252,9 @@ async def _run(
         "Holdings must be confirmed before relying on the citations.\n\n"
         + _ATTRIBUTION_NOTE + "\n\n"
         + _EGRESS_NOTE + "\n\n"
-        "Read the result literally. 'warning' commonly means Beacon could not "
+        "Read the result literally. 'warning' commonly means veriph.ai could not "
         "verify a claim — an unverified claim has not been checked, and must not "
-        "be reported to the user as verified. Beacon never certifies that a "
+        "be reported to the user as verified. veriph.ai never certifies that a "
         "document is correct; it reports what it checked and what it found. "
         "Supply the controlling jurisdiction: without it, adverse-authority "
         "analysis cannot determine what binds the forum and will be skipped."
@@ -1362,7 +1362,7 @@ async def verify_citations(
         "is hearing the matter. The search runs only when a model API key is "
         "configured; otherwise the check does not run, and it is listed in "
         "checks_not_run.\n\n"
-        "Understand what a clean result means. Beacon reports 'no binding adverse "
+        "Understand what a clean result means. veriph.ai reports 'no binding adverse "
         "authority found among the candidates examined' — bounded by search "
         "recall. It is not a proof that none exists, and must not be relayed as "
         "one. Every flagged authority is a candidate for attorney review, not a "
@@ -1396,7 +1396,8 @@ async def verify_adverse_authority(
 #: is `gate.py`'s VERIFICATION_REQUESTED
 #: payload; the per-check status rows are its CHECK_EXECUTED rows and the
 #: VERIFICATION_FAILED independence row; the citation rows are
-#: `record_ground_truth` calls in `checks/citation_existence.py` and
+#: `record_ground_truth` calls in `checks/citation_existence.py`,
+#: `checks/citation_date.py` and
 #: `checks/quote_integrity.py` (the holding check's own call is unreachable —
 #: the gate does not run it in this release); the query and candidate rows are
 #: `checks/adverse_authority.py`'. The conditional rows say so, with the
@@ -1432,9 +1433,10 @@ _RECORD_CONTENTS = (
     "the draft cites, each with whether it was found, the ground-truth "
     "source's name, and, when there is one, a reason, whose text can quote "
     "an error such as a CourtListener failure message — rows the "
-    "citation-existence check writes for the citations it resolves, and the "
+    "citation-existence check writes for the citations it resolves, the "
+    "citation-date check for the citations whose year it looks up, and the "
     "quotation check for the authorities behind the quotations it checks, "
-    "so a record from a run where neither ran (a verify_adverse_authority "
+    "so a record from a run where none of the three ran (a verify_adverse_authority "
     "call, for one) holds none, the holding check writes none because the "
     "gate does not run it in this release, and statute citations are never "
     "among them. The search queries a model composed from the draft's "
@@ -1491,7 +1493,7 @@ _RECORD_CONTENTS = (
         "can quote the input.\n\n"
         "This record shows how a determination was reached. Read chain_intact "
         "for what it is: the chain detects accidental corruption and edits made "
-        "without re-running Beacon's own hashing, but it is unkeyed — it does "
+        "without re-running veriph.ai's own hashing, but it is unkeyed — it does "
         "not prove the log was never altered by a party holding the file and "
         "the code, and it must not be presented to a court or opposing counsel "
         "as if it did. Anyone who can call this tool and holds a record's "
@@ -1597,7 +1599,7 @@ async def verify(
         "— but it is not text-free: the composed queries are kept in it, except the "
         "three no-row cases named above, and an error's text can quote the input. The chain detects "
         "accidental corruption and edits made without "
-        "re-running Beacon's own hashing; it is unkeyed and is not proof the log was never "
+        "re-running veriph.ai's own hashing; it is unkeyed and is not proof the log was never "
         "altered by a party holding the file. Anyone who can call this tool and holds a "
         "record's audit_event_id can read that record: records have no per-caller owner."
     ),
@@ -1679,17 +1681,17 @@ def _get_lookup():
             raise RuntimeError("no store for the lookup service")
         _lookup = LookupService(
             LocalOpinionStore(path, read_only=True),
-            log=LookupLog(os.environ.get("BEACON_LOOKUP_LOG", "./beacon-lookup-log")),
+            log=LookupLog(os.environ.get("BEACON_LOOKUP_LOG", legacy_names.lookup_log())),
         )
     return _lookup
 
 
 @_mcp.tool(
     name="lookup_citations",
-    title="Look up citation keys in Beacon's corpus (no opinion text)",
+    title="Look up citation keys in veriph.ai's corpus (no opinion text)",
     annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
     description=(
-        "For a Beacon client checking a brief on its own machine. Takes canonical "
+        "For a veriph.ai client checking a brief on its own machine. Takes canonical "
         "citation keys only (e.g. '500 us 1'), at most 500, and answers each with "
         "its status, and names the corpus snapshot once for the whole answer. A "
         "key found in the corpus is answered with the decision it resolves to and "
@@ -2134,7 +2136,7 @@ def cli(argv: list[str] | None = None) -> int:
         help=(
             "bind address for --http (default 127.0.0.1); a non-loopback "
             "address requires --allow-remote and authentication to be "
-            "configured; nothing here deploys Beacon anywhere"
+            "configured; nothing here deploys veriph.ai anywhere"
         ),
     )
     parser.add_argument(
@@ -2142,7 +2144,7 @@ def cli(argv: list[str] | None = None) -> int:
         action="store_true",
         help=(
             "permit --http to bind a non-loopback address; authentication "
-            "must also be configured, and nothing here deploys Beacon anywhere; "
+            "must also be configured, and nothing here deploys veriph.ai anywhere; "
             "the bearer token travels unencrypted over plain HTTP unless "
             "something in front of the server adds TLS; in mcp 2.3.0 a "
             "non-loopback bind has no Host or Origin check and relies on "

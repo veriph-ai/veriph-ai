@@ -177,7 +177,7 @@ class RemoteLookupSource(GroundTruthSource):
     #: reached is stated by `corpus_version()["source"]`, "remote lookup".
     name = CL_SOURCE_NAME
 
-    def __init__(self, transport: Transport, *, service: str = "Beacon lookup service") -> None:
+    def __init__(self, transport: Transport, *, service: str = "veriph.ai lookup service") -> None:
         self._transport = transport
         self._service = service
         self._store = _AnswerStore()

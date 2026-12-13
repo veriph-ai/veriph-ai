@@ -6,14 +6,14 @@ as_of: beacon-core, same repository — §2's and §3's quoted strings are pinne
 re: "Published jurisdictional coverage — the filing artefact"
 ---
 
-# Beacon — Jurisdictional Coverage Statement
+# veriph.ai — Jurisdictional Coverage Statement
 
 **As of 2026-08-26. Coverage changes; a version of this document without a
 date, or with an old one, should not be relied on.**
 
-This document states which courts Beacon's adverse-authority check searches,
+This document states which courts veriph.ai's adverse-authority check searches,
 which it does not, and why — so that a lawyer deciding whether to rely on a
-Beacon result under Rule 11 knows exactly what was and was not examined.
+veriph.ai result under Rule 11 knows exactly what was and was not examined.
 Every statement below was read from the product's code and cross-checked by
 the module's owner answering from the code, not from design documents. Where
 the product cannot answer, it says so at run time in the report itself; this
@@ -25,7 +25,7 @@ binding chain. State coverage reaches each state's court of last resort and
 stops there — **intermediate appellate courts are not searched, and they are
 the majority of the state authority an ordinary brief cites.** Subsequent
 history (whether a case is still good law) is not checked at all — and
-every Beacon report now says so itself, on every run. If any of those
+every veriph.ai report now says so itself, on every run. If any of those
 sentences is a problem for your filing, this product does not yet do what
 you need.
 
@@ -89,16 +89,16 @@ carries its applicable limitations in the report itself.
 
 ## 3. Currency is not checked at all — and every report says so
 
-**Beacon does not check subsequent history**, and as of 2026-08-26 that
+**veriph.ai does not check subsequent history**, and as of 2026-08-26 that
 refusal is a named statement on **every** report the product produces —
 including reports with no citations at all. Verbatim, as it ships:
 
 > **Subsequent history was NOT checked — no citation in this report was
 > examined for whether it is still good law**
 >
-> Beacon does not check currency. It does not determine whether a cited
+> veriph.ai does not check currency. It does not determine whether a cited
 > decision has been reversed, overruled, abrogated, superseded, vacated, or
-> limited by later authority, and it performs no citator function. A Beacon
+> limited by later authority, and it performs no citator function. A veriph.ai
 > result is consistent with every cited case being good law and with none
 > of them being. This is a statement that the check was not performed. It
 > is not a finding that the citations are current.
@@ -108,7 +108,7 @@ Three facts a careful reader should know about that statement:
 - **It appears on passing reports too, deliberately.** The statement is
   status-neutral: a report whose checks all PASSED still carries it,
   because the alternative — marking every report a warning — would drain
-  the warning status of meaning. A PASSED Beacon report means the
+  the warning status of meaning. A PASSED veriph.ai report means the
   registered checks passed; it never means the citations are current.
 - **It never varies, because the underlying fact is unconditional.** This
   is a coverage statement, not a case-specific warning: no citation in any

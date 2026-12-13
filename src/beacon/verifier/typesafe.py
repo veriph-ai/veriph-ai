@@ -193,7 +193,7 @@ class TypeSafeVerifier(Verifier):
         key = os.environ.get(self._api_key_env)
         if not key:
             raise IndependenceViolation(
-                f"{self._api_key_env} is unset. Beacon's verifier requires separately "
+                f"{self._api_key_env} is unset. veriph.ai's verifier requires separately "
                 "provisioned credentials; it will not borrow the caller's inference "
                 "path. Note this env var is deliberately NOT 'TYPESAFE_API_KEY': a "
                 "generic name could be satisfied by a key the caller happened to "
@@ -404,7 +404,7 @@ class TypeSafeVerifier(Verifier):
                 + ". Distribution: "
                 + ", ".join(f"{k}={v:.4f}" for k, v in sorted(probabilities.items()))
                 + ". This model emits no natural-language reasoning; the distribution "
-                "is the basis. Options were fixed in advance by Beacon and not "
+                "is the basis. Options were fixed in advance by veriph.ai and not "
                 "proposed by the model."
             ),
             confidence=(

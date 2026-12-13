@@ -70,7 +70,7 @@ class VerifierIdentity(BaseModel):
     tier: ModelTier
     separately_provisioned: bool = Field(
         default=True,
-        description="Ran on Beacon-controlled credentials, not the caller's",
+        description="Ran on veriph.ai-controlled credentials, not the caller's",
     )
     proxied_through_caller: bool = Field(
         default=False,
@@ -81,7 +81,7 @@ class VerifierIdentity(BaseModel):
         """One-line attestation suitable for an audit record."""
         route = "proxied-through-caller" if self.proxied_through_caller else "direct"
         provisioning = (
-            "beacon-provisioned" if self.separately_provisioned else "caller-provisioned"
+            "veriph-ai-provisioned" if self.separately_provisioned else "caller-provisioned"
         )
         return f"{self.provider}/{self.model} [{self.tier}] {provisioning} {route}"
 
@@ -202,7 +202,7 @@ class Verifier(ABC):
         if not ident.separately_provisioned:
             raise IndependenceViolation(
                 "verifier is not separately provisioned; it must run on "
-                "Beacon-controlled credentials"
+                "veriph.ai-controlled credentials"
             )
 
 
@@ -325,7 +325,7 @@ class AnthropicVerifier(Verifier):
             api_key = os.environ.get(self._api_key_env)
             if not api_key:
                 raise IndependenceViolation(
-                    f"{self._api_key_env} is unset. Beacon's verifier requires "
+                    f"{self._api_key_env} is unset. veriph.ai's verifier requires "
                     "separately provisioned credentials; it will not borrow the "
                     "caller's inference path."
                 )

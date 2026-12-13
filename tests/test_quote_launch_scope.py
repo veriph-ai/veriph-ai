@@ -210,6 +210,16 @@ def _views(f, citation, quote):
     }
 
 
+#: The one path whose launch-scope row differs, and why (decisions 2026-12-06, "Word write-back
+#: finding 8", option 1). On `cond2` the same quotation verified under another
+#: citation in the passage, so the row carries the `[sibling_verified_this_quotation]` tag and
+#: one more sentence of basis. The tag states a fact the same output already shows (that
+#: citation's VERIFIED row), not a verdict on this pairing, so the row still says nothing about
+#: whether the quotation is accurate. Without the tag the Word copy read a confirmed quotation
+#: UNVERIFIED (finding 8). Every other path still gives the same row.
+SAME_ROW_EXCEPT = {"cond2"}
+
+
 def test_without_accuse_every_path_gives_the_same_row(use, tmp_path):
     use(False)
     seen = {}
@@ -218,8 +228,17 @@ def test_without_accuse_every_path_gives_the_same_row(use, tmp_path):
         f = _one(findings)
         seen[name] = _views(f, citation, quote)
     first = seen["absence_blocked"]
-    differs = {n: v for n, v in seen.items() if v != first}
+    differs = {n: v for n, v in seen.items() if v != first and n not in SAME_ROW_EXCEPT}
     assert not differs, {n: v["finding"]["summary"] for n, v in differs.items()}
+    # The exception differs only by the tag and the added basis sentence.
+    tagged = seen["cond2"]["finding"]
+    assert tagged["summary"] == first["finding"]["summary"].replace(
+        " not verified: ", f" not verified [{Q.AbstentionKind.SIBLING_VERIFIED_THIS_QUOTATION}]: ")
+    assert tagged["basis"] == first["finding"]["basis"] + Q.SIBLING_VERIFIED_MISS_BASIS
+    assert {k: v for k, v in tagged.items() if k not in ("summary", "basis")} == {
+        k: v for k, v in first["finding"].items() if k not in ("summary", "basis")}
+    assert {k: v for k, v in seen["cond2"].items() if k not in ("finding", "cli", "mcp")} == {
+        k: v for k, v in first.items() if k not in ("finding", "cli", "mcp")}
     assert first["status"] == str(GateStatus.WARNING)
     assert first["audit"] == {"findings": 1, "flagged": 0, "blocking": 0}
     assert first["finding"]["determination"] == str(Determination.UNVERIFIED)

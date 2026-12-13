@@ -37,7 +37,7 @@ def test_the_coverage_statement_travels_in_full_on_every_response(tmp_path):
     out = _render(_verdict(last), audit)
     from beacon.coverage import COVERAGE, render_statement
     assert out["coverage_statement"] == render_statement(), "the statement travels WHOLE, never a filtered view"
-    assert out["coverage_statement"].startswith("## What Beacon did NOT check"), "limitations first, as coverage.py insists"
+    assert out["coverage_statement"].startswith("## What veriph.ai did NOT check"), "limitations first, as coverage.py insists"
     for claim in COVERAGE:   # every row — 18 today, every one PARTIAL or NOT_CHECKED; none is CHECKED
         assert claim.subject in out["coverage_statement"], claim.subject
 
