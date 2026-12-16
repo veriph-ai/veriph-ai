@@ -13,11 +13,9 @@ plain paragraphs, and the caller reads it back with intake's reader before keepi
 from __future__ import annotations
 
 import io
-import re
 import zipfile
 
 from beacon import annotate as AN
-from beacon import linearscan as LS
 from beacon import netpolicy
 from beacon.schema import Finding, VerificationVerdict, check_label
 
@@ -40,52 +38,16 @@ T_SETUP = "Lookups were off, so no case was looked up. To check citations agains
 T_PLACES = "Places are paragraphs that hold text, counted in the body, and notes numbered in the order Word shows them. A paragraph in a table is counted as a paragraph. Pages are not given: Word lays them out when it opens the file."
 T_LINK = "Opinion: "
 
-#: A parenthesized list of setting names, as a regex. Its separator is optional, so `re` can
-#: split a run of capitals into names in every possible way: "(" and 60 capitals took about
-#: 11 s. The report uses the scanner below; this is the reference its tests compare against.
-_SETTING_LIST_REGEX = re.compile(r"\s*\((?:[A-Z][A-Z0-9_]{3,}(?:=\w+)?(?:,\s*|\s+or\s+|\s+and\s+)?)+\)")
-
-
-def _setting_list_scanner() -> LS.LinearScanner:
-    """`_SETTING_LIST_REGEX` as a pattern tree for `linearscan`, part for part, so its time
-    grows with the length of the text."""
-    ws, up, tail, word = (LS.char(p, ci=False) for p in (r"\s", "[A-Z]", "[A-Z0-9_]", r"\w"))
-    sep = LS.alt(LS.seq(LS.lit(",", ci=False), LS.star(ws)),
-                 LS.seq(LS.plus(ws), LS.lit("or", ci=False), LS.plus(ws)),
-                 LS.seq(LS.plus(ws), LS.lit("and", ci=False), LS.plus(ws)))
-    name = LS.seq(up, LS.rep(tail, 3, 3), LS.star(tail),
-                  LS.opt(LS.seq(LS.lit("=", ci=False), LS.plus(word))), LS.opt(sep))
-    tree = LS.seq(LS.star(ws), LS.lit("(", ci=False), LS.plus(name), LS.lit(")", ci=False))
-    return LS.LinearScanner(tree, re.compile(r"[\s(]"))
-
-
-#: Words in shared finding text that a reader of the report should not have to know. The
-#: terminal and JSON keep the shared text as it is.
-_PLAIN = [(re.compile(r"(?:ground truth (?:unreachable|unavailable): )?" + re.escape(netpolicy.NETWORK_OFF)),
-           "lookups were off"),
-          (re.compile(r"\bground truth (?:unreachable|unavailable)\b"), "the case text was not available"),
-          (re.compile(r"\bground[- ]truth\b"), "case-law source"),
-          # a parenthesized list of setting names, such as "(BEACON_LOCAL_VERIFIER_URL or BEACON_CLOUD_MODEL)"
-          (_setting_list_scanner(), "")]
-
-
-#: Capitalized words the report keeps: acronyms, never emphasis.
-_KEEP_CAPS = {"API", "URL", "PDF", "JSON", "ECF", "DOCX", "HTML", "CSV", "OCR", "AI", "PACER", "ESI", "CM"}
-_CAPS = re.compile(r"\b[A-Z]{3,}\b")
-#: The product name in lower case, at the start of a sentence: written as "This tool".
-_BRAND_START = re.compile(r"(^|[.!?]\s+)veriph\.ai(?=['\u2019\s])")
-
-
 def plain(text: str) -> str:
-    """A finding's own text as the report writes it: the product name, and plain words, with no
-    setting names, no capitals for emphasis, and no sentence that starts with the product name
-    (the name is always lower case). The setup command is given once, in the report's limits."""
-    text = AN.own_words(text)
-    for pat, words in _PLAIN:
-        text = pat.sub(words, text)
-    text = _CAPS.sub(lambda m: m[0] if m[0] in _KEEP_CAPS else m[0].lower(), text)
-    text = _BRAND_START.sub(lambda m: m[1] + "This tool", text)
-    return text[:1].upper() + text[1:]
+    """A finding's own text as the report writes it: exactly as the finding gives it.
+    A finding's summary and basis join the product's words with a case name, a citation or a
+    quoted passage, and nothing here can tell them apart, so nothing is changed: the report
+    never alters brief or source text (decisions 33be67c81). Until 1.2.1 this lowered words in
+    capitals, dropped parenthesized setting names, reworded "ground truth" and wrote "This tool"
+    for the product name at a sentence start, and each of those changed brief or source text.
+    The report's limits give the setup command, and a finding written with lookups off
+    repeats it in its own text, as written."""
+    return text
 
 
 def status_words(status: str) -> str:

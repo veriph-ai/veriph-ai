@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1
+
+Release 1.2.1 fixes the Word report and one Word comment. Checking, the terminal and JSON output work as in 1.2.
+
+- **Case names and quotations in the Word report print as written.** In 1.2, the report could put the product name in place of a word inside a case name or a quoted passage. It also tidied each finding before printing it, and that changed brief and source text: words in capitals were lowered, a parenthesized word in capitals was dropped, and "eBay" became "EBay". The report now prints each finding's text exactly as the terminal and JSON output do.
+- **Finding lines in the report now use the tool's own wording.** Because a finding's text is printed as written, status words in it stay in capitals, setting names appear as written, and with lookups off several findings repeat the full sentence about lookups being off. The report's own headings and lines are unchanged.
+- **An adverse authority whose case name runs across a line break** now gets its comment line in the Word copy. In 1.2 such a finding read as an incomplete search.
+
 ## 1.2
 
 Release 1.2 writes the results back into your Word document, makes every output speak with one name, and gives the verification record a neutral format any tool can adopt.

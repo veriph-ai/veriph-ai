@@ -177,7 +177,7 @@ _CITED_AS = re.compile(r" is cited as (\S+); the decision is from (\S+)")
 _AGREES = re.compile(r"\((\S+)\) — year agrees")
 _IMPOSSIBLE = re.compile(r"carries a year it cannot have: (\S+)")
 _SERIES = re.compile(r"cites reporter series (['\"])(.+?)\1")
-_SECOND_LOOK = re.compile(r"^Worth a second look: (.+) may be binding authority")
+_SECOND_LOOK = re.compile(r"^Worth a second look: (.+) may be binding authority", re.S)
 _LAUNCH_MISS = " not verified"
 
 

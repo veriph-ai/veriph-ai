@@ -217,13 +217,15 @@ def test_an_item_in_a_footnote_is_placed_in_its_footnote(isolated, tmp_path):  #
     assert _entries_lead_with_words_and_place(out, block) == []
 
 
-def test_basis_lines_carry_no_setting_names_and_the_setup_is_given_once(isolated, tmp_path):  # noqa: F811
-    from beacon import docx_report
+def test_basis_lines_print_the_finding_text_and_the_setup_is_given_once(isolated, tmp_path):  # noqa: F811
+    """A basis line prints the finding's text as written (1.2.1), setting names included. The
+    limits' setup line appears once; a basis line written with lookups off repeats the setup
+    sentence, as the finding gives it."""
+    from beacon import docx_report, netpolicy
     out, _ = _written(tmp_path)
     paras = _paragraphs(out / REPORT)
-    assert [p for p in paras if re.search(r"BEACON_|NOT CHECKED: lookups", p)] == []
     assert paras.count(docx_report.T_SETUP) == 1
-    assert any(p.startswith("Basis: Lookups were off") for p in paras), paras
+    assert any(p.startswith("Basis: ") and netpolicy.NETWORK_OFF in p for p in paras), paras
 
 
 # ---- the review of the 70cb36d sample: links, headings, internal lines, jargon
@@ -292,21 +294,23 @@ def test_the_report_writes_no_internal_lines_or_jargon(isolated, tmp_path):  # n
     out, _ = _written(tmp_path)
     paras = _paragraphs(out / REPORT)
     assert [p for p in paras if "Comment: written" in p] == []
-    assert [p for p in paras if re.search(r"ground[- ]truth", p, re.I)] == []
-    assert any("the case text was not available" in p for p in paras)
+    # A finding's own text is printed as written (1.2.1), so "ground truth" may appear there,
+    # but in no line the report writes itself.
+    assert [p for p in paras if re.search(r"ground[- ]truth", p, re.I)
+            and not p.startswith(("Found: ", "Basis: "))] == []
 
 
-def test_plain_words_change_only_the_jargon():
-    from beacon import docx_report
-    assert docx_report.plain("Could not verify — ground truth unavailable") == \
-        "Could not verify — the case text was not available"
-    assert docx_report.plain("ground truth unreachable: NOT CHECKED") == "The case text was not available: not checked"
-    from beacon import netpolicy
-    assert docx_report.plain("the year could not be checked: ground truth unreachable: " + netpolicy.NETWORK_OFF) == \
-        "The year could not be checked: lookups were off"
-    assert docx_report.plain("NOT RUN: no model is configured (BEACON_LOCAL_VERIFIER_URL or BEACON_CLOUD_MODEL)") == \
-        "Not run: no model is configured"
-    assert docx_report.plain("A Beacon result.") == "A veriph.ai result."
+def test_plain_prints_a_finding_text_as_written():
+    """1.2.1: the report never alters brief or source text, and a finding's text joins both
+    with the product's words, so the product's own words are printed as written too."""
+    from beacon import docx_report, netpolicy
+    for s in ("Could not verify — ground truth unavailable", "ground truth unreachable: NOT CHECKED",
+              "the year could not be checked: ground truth unreachable: " + netpolicy.NETWORK_OFF,
+              "NOT RUN: no model is configured (BEACON_LOCAL_VERIFIER_URL or BEACON_CLOUD_MODEL)"):
+        assert docx_report.plain(s) == s
+    # A finding's text is not renamed: "Beacon" there may be a case name (1.2.1).
+    assert docx_report.plain("Matched Beacon Theatres, Inc. v. Westover.") == \
+        "Matched Beacon Theatres, Inc. v. Westover."
 
 
 def test_the_report_says_where_a_comment_carries_its_number(isolated, tmp_path):  # noqa: F811
@@ -369,22 +373,20 @@ def test_an_items_heading_and_statement_use_one_status_word(isolated, tmp_path):
     assert f"Result: {word.lower()}." in " ".join(sections[n])
 
 
-def test_the_report_starts_no_sentence_with_the_product_name_and_shouts_nothing(isolated, tmp_path):  # noqa: F811
-    from beacon import docx_report
+#: Capitalized words the report's own lines may hold: acronyms, never emphasis.
+_KEEP_CAPS = {"API", "URL", "PDF", "JSON", "ECF", "DOCX", "HTML", "CSV", "OCR", "AI", "PACER", "ESI", "CM"}
+
+
+def test_the_reports_own_lines_start_no_sentence_with_the_product_name_and_shout_nothing(isolated, tmp_path):  # noqa: F811
+    """The lines the report writes itself. A finding's own text (Found and Basis) is printed as
+    written since 1.2.1 and may hold capitals or start a sentence with the product name."""
     out, _ = _written(tmp_path)
     paras = _paragraphs(out / REPORT)
-    # positive control: this run's findings do say NOT CHECKED and start sentences with the name
-    raw = " ".join(paras)
-    assert "case-law source" in raw  # the shared text passed through plain()
-    starts = [p for p in paras if re.search(r"(^|[.!?]\s+|: )(Veriph|veriph\.ai)\b", p)
+    own = [p for p in paras if not p.startswith(("Found: ", "Basis: "))]
+    # positive control: the finding lines of this run do hold capitals, so the split is real
+    assert any(re.search(r"\bNOT CHECKED\b", p) for p in paras if p.startswith(("Found: ", "Basis: ")))
+    starts = [p for p in own if re.search(r"(^|[.!?]\s+|: )(Veriph|veriph\.ai)\b", p)
               and not p.startswith(("veriph.ai report:", "Review copy from veriph.ai"))]
     assert starts == [], starts
-    shouts = sorted({w for p in paras for w in re.findall(r"\b[A-Z]{3,}\b", p)} - docx_report._KEEP_CAPS)
+    shouts = sorted({w for p in own for w in re.findall(r"\b[A-Z]{3,}\b", p)} - _KEEP_CAPS)
     assert shouts == [], shouts
-
-
-def test_plain_lowers_emphasis_and_keeps_acronyms():
-    from beacon import docx_report
-    assert docx_report.plain("Hidden-text checking was NOT performed via the API") == \
-        "Hidden-text checking was not performed via the API"
-    assert docx_report.plain("Beacon detects text. Beacon's checks run.") == "This tool detects text. This tool's checks run."
