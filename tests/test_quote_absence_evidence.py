@@ -13,8 +13,8 @@ defect is broader than reported, and structural:
    summaries, not opinions. `can_support_representational_check` is
    `found and bool(full_text)`, so every one of them licensed an absence claim.
 
-**Measured on the delivery document itself:** `841 F.2d 398`, one of the eight
-citations in the Gamez brief Beacon actually ran, stores **187 characters**. The
+**Measured on the delivery document itself:** one of the citations
+in a real filing that Beacon ran stores **187 characters**. The
 amended *Thai* stores 516. Destfino stores 22,790 and Monell 95,343 — which is why
 the real detection survives the fix.
 
@@ -144,7 +144,7 @@ class TestInsufficientTextCannotAccuse:
     """The false-FLAG path. Each of these previously produced BLOCKING."""
 
     def test_a_stub_opinion_yields_unverified_not_flag(self):
-        """`841 F.2d 398` in the Gamez brief stores 187 characters."""
+        """A citation in a real filing stores 187 characters."""
         r = Resolution(
             found=True, full_text="Affirmed." * 20, opinion_type="010combined"
         )
@@ -231,7 +231,7 @@ class TestTheThresholdMatchesTheMeasuredCorpus:
         [(187, False), (516, False), (999, False), (22790, True), (95343, True)],
     )
     def test_real_measured_lengths(self, chars, supportable):
-        """187 = Lowe (Gamez), 516 = amended Thai, 22790 = Destfino, 95343 = Monell."""
+        """187 = a citation in a real filing, 516 = amended Thai, 22790 = Destfino, 95343 = Monell."""
         r = Resolution(found=True, full_text="x" * chars, opinion_type="010combined")
         assert (r.absence_claim_support is None) is supportable
 

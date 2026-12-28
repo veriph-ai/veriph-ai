@@ -180,7 +180,7 @@ class TestCitationNormalisation:
 class TestEveryQuotationInASentence:
     """Only the first quotation per sentence was ever extracted.
 
-    ⚠️ Both fabricated *Destfino* quotations in the Gamez brief share ONE
+    ⚠️ Both fabricated quotations of one case in a real filing share ONE
     sentence. The second produced no finding of any kind — and the dangerous
     shape is a sentence that quotes once genuinely and once falsely, fabrication
     second, which read entirely clean.

@@ -227,10 +227,10 @@ def law_citation_kind(raw: str) -> str | None:
     return "court rule"
 
 
-#: Westlaw citations — "2023 WL 2760322". Unpublished decisions have no reporter
+#: Westlaw citations — "2023 WL 1234567". Unpublished decisions have no reporter
 #: volume, so `CITATION_RE` cannot see them: WL is a database identifier, not a
-#: reporter. Measured 2026-08-10 on a real filing (Gamez v. County of Fresno, ECF
-#: 12): **all three of the court's enumerated non-existent cases were cited this
+#: reporter. Measured 2026-08-10 on a real filing:
+#: **all three of the court's enumerated non-existent cases were cited this
 #: way, and all three were invisible** — not flagged, not abstained, never
 #: extracted. Unpublished district decisions are where fabrication is easiest,
 #: because there is no volume to check against, so this is the format that most
@@ -257,7 +257,7 @@ def normalize_citation(raw: str) -> tuple[str | None, bool]:
         return None, True
     # WL first: a Westlaw cite carries its full identifier every time it appears,
     # so it has no volume-page short form to disambiguate. `canonical_key` already
-    # keys these correctly through eyecite ("2023 wl 2760322") and the corpus
+    # keys these correctly through eyecite ("2023 wl 1234567") and the corpus
     # already indexes 1,269,830 of them — extraction was the only missing step.
     wl = WL_CITATION_RE.search(raw)
     if wl is not None:
@@ -485,7 +485,7 @@ _QUOTE_RE = re.compile(r"[\"“]([^\"”]{20,600})[\"”]")
 #: *classified* a string already in hand; nothing scanned for these, so
 #: statutory and rule authority was invisible to the pipeline end to end.
 #:
-#: Measured on the preserved *Gamez* brief: it cites `42 U.S.C. § 1983` three
+#: Measured on a preserved real filing: it cites `42 U.S.C. § 1983` three
 #: times and `Fed. R. Civ. P. 8(a)(2)`, and the review reported "8 distinct
 #: citations" without them. Not wrong about the 8 — silent about the class. A
 #: practitioner could not learn from the report that statutory authority had been
@@ -1328,7 +1328,7 @@ def _extract_citations_spanned(text: str) -> tuple[list[Authority], list[tuple[i
     # Scan reporter AND Westlaw citations. Fixing `normalize_citation` alone was
     # not enough — that normalizes a citation already in hand, while this is the
     # function that finds them in the first place. Measured 2026-08-10: after the
-    # normalize fix the three fabricated WL cites in Gamez ECF 12 were still
+    # normalize fix the three fabricated WL cites in that real filing were still
     # invisible, because nothing scanned for them.
     # 🔴 EYECITE FIRST, and the order is load-bearing. `sorted` is stable, so a
     # tie on `start()` is broken by position in this list — and an overlapping
@@ -1425,9 +1425,8 @@ def _extract_citations_spanned(text: str) -> tuple[list[Authority], list[tuple[i
             # measured the citation's absolute position, so the test failed for
             # every citation beyond ~225 chars into a document — case names were
             # essentially never attached, and CASE_NAME mismatch detection was
-            # dead in production. Found 2026-08-10 on a real filing whose brief
-            # attributed "Robinson v. Boren" to 841 F.2d 398 (Lowe v. United
-            # States); the mismatch passed as a clean citation.
+            # dead in production. Found 2026-08-10 on a real brief that
+            # gave a citation the name of another case; the mismatch passed as a clean citation.
             gap = preceding[last.end():]
             if len(gap) < 25 or (
                 len(gap) <= 80 and _ONLY_APPARATUS_RE.match(gap)
@@ -1728,8 +1727,8 @@ def extract_claims(
         # EVERY quotation, not the first. `quoted_spans` already enumerated them
         # — it was built for the article-verification path and simply never
         # called from here. Same signature as the unregistered check: implemented,
-        # not connected. Measured on Gamez: both fabricated Destfino quotations
-        # share one sentence, and the second produced no finding at all.
+        # not connected. Measured on a real filing: both fabricated quotations
+        # of one case share one sentence, and the second produced no finding at all.
         kept = [
             (start, end, inner.strip())
             for start, end, inner in quoted_spans(sentence)

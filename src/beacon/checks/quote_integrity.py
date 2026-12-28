@@ -991,9 +991,9 @@ def _describe_differences(quote: str, source_window: str, limit: int = 4) -> str
 #
 # Condition 1 required COVERAGE EVIDENCE: another quotation of the same citation that
 # matched our text. Brief-side, it made a case quoted ONCE structurally unaccusable — and
-# it measurably cost the Gamez brief, the real sanctioned filing, which went `blocked` ->
-# `warning` with both fabricated Destfino quotations abstaining. Corpus-side was then
-# ruled and TESTED: observed-verification coverage does not reach Destfino at all, and
+# it measurably cost a real sanctioned filing, which went `blocked` ->
+# `warning` with both fabricated quotations of one case abstaining. Corpus-side was then
+# ruled and TESTED: observed-verification coverage does not reach that case at all, and
 # structural completeness discriminated by -0.2 points, which is nothing. Both rejected on
 # pre-registered criteria. The condition was then dropped rather than replaced.
 #
@@ -2490,7 +2490,7 @@ class QuoteIntegrityCheck(Check):
         for claim in claims:
             # EVERY quotation in the claim. Checking `quoted_text` alone meant
             # only the first quotation in a sentence was ever examined — and both
-            # fabricated Destfino quotations in the Gamez brief share one
+            # fabricated quotations of one case in a real filing share one
             # sentence, so the second produced no finding of any kind. The green
             # signal that shape produces: a sentence quoting once genuinely and
             # once falsely, fabrication second, reads clean.
@@ -2695,8 +2695,8 @@ class QuoteIntegrityCheck(Check):
                     # quotation can be missing for reasons that say nothing about
                     # the brief: the corpus stored an order instead of the
                     # opinion, or stored a dissent, or never recorded which
-                    # sub-opinion it holds. Measured: `841 F.2d 398` — a citation
-                    # in the Gamez brief Beacon actually ran — stores 187
+                    # sub-opinion it holds. Measured: a citation
+                    # in a real filing that Beacon ran stores 187
                     # characters. A brief quoting it correctly would have been
                     # FLAGGED.
                     #

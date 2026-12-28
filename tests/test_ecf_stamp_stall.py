@@ -52,7 +52,7 @@ def test_planted_spaces_finish_quickly():
     assert all(float(x) < 10.0 for x in out.stdout.split()), out.stdout
 
 
-_TOK = ["Case", "case", "CASE", "Case:", "Case #", "Case No.", "USCA11", "1:26-cv-00297-KES-EPG", "#2:19-bk-11",
+_TOK = ["Case", "case", "CASE", "Case:", "Case #", "Case No.", "USCA11", "1:26-cv-00123-ABC-DEF", "#2:19-bk-11",
         "25-70015", "12-345678", "Document", "Doc", "Doc.", "Doc #:", "45", "45-2", "Page", "Page:", "PageID",
         "Page ID", "PageID#:", "of", "7", "Filed", "Date Filed", "01/02/21", "1/2/2021", "Entry", "Entry ID:",
         "DktEntry:", "14.1", ":", "#", "-", "X", "the", "court",
@@ -66,7 +66,7 @@ _FIELDS = ["Document 12", "Doc #: 45", "Page 7 of 30", "PageID#: 44", "Page ID 3
 
 def _stamp(r):
     s = r.choice(["Case ", "USCA11 Case: ", "case no. ", "CASE #"])
-    s += r.choice(["1:26-cv-00297-KES-EPG", "25-70015", "#3:20-cr-7", "\u0661:\u0662-cv-\u0663"])
+    s += r.choice(["1:26-cv-00123-ABC-DEF", "25-70015", "#3:20-cr-7", "\u0661:\u0662-cv-\u0663"])
     for f in r.choices(_FIELDS, k=r.randint(1, 4)):
         s += r.choice([" ", "  ", "\u00a0", "\t", "\n", ""]) + f
     if r.random() < 0.4:  # one edit, so near misses are compared too
@@ -106,7 +106,7 @@ def test_the_scanner_gives_the_regex_matches_on_generated_text(seed):
 @pytest.mark.parametrize(
     "stamp",
     [
-        "Case 1:26-cv-00297-KES-EPG Document 12 Filed 01/02/21 Page 7 of 30",
+        "Case 1:26-cv-00123-ABC-DEF Document 12 Filed 01/02/21 Page 7 of 30",
         "USCA11 Case: 21-1234 Document: 3 Date Filed: 01/02/2021 Page: 5",
         "Case: 25-70015 DktEntry: 14.1 Page 35 of 57",
         "Case 1:20-cv-1 Doc #: 45 Filed: 01/02/20 PageID#: 44",

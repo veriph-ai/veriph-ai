@@ -167,7 +167,7 @@ def _coerce_opinion_id(value: object) -> int | None:
 #: Below this many characters the stored text is an order or summary, not an
 #: opinion, and a quotation missing from it proves nothing. Crude by design —
 #: see `Resolution.absence_claim_support`. Destfino (22,790) and Monell (95,343)
-#: clear it comfortably; the amended Thai (516) and Lowe (187) do not.
+#: clear it comfortably; the amended Thai (516) and one short order (187) do not.
 MIN_TEXT_FOR_ABSENCE_CLAIM = 1_000
 
 #: Backstop floor for a HOLDING claim. Higher than the absence floor on purpose:
@@ -499,8 +499,7 @@ class Resolution:
            cluster, and 17.6% of a 200,000-row sample are under 500 characters —
            orders and summaries rather than opinions. Measured: the amended
            *Thai v. Ashcroft* (389 F.3d 967) stores 516 characters, and
-           `841 F.2d 398` — a citation in the Gamez brief Beacon actually ran —
-           stores 187. A brief quoting either correctly would have been FLAGGED.
+           a citation in a real filing that Beacon ran stores 187. A brief quoting either correctly would have been FLAGGED.
         2. **The sub-opinion is unknown or a separate writing.** `opinion_provenance`
            has said this in prose since the 21.6% finding; nothing acted on it.
            A quotation from a dissent is not absent from the case merely because

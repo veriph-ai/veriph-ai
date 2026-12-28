@@ -74,7 +74,7 @@ class TestTheFixDidNotWeakenDetection:
     @pytest.mark.parametrize(
         "fabricated",
         [
-            # On-topic, plausible, and absent — the Gamez pattern.
+            # On-topic, plausible, and absent — the pattern of a real filing.
             "A shotgun pleading that indiscriminately attributes every "
             "allegation to every defendant deprives each defendant of fair "
             "notice of the claims against him.",

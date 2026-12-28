@@ -1286,7 +1286,7 @@ COVERAGE: tuple[CoverageClaim, ...] = (
             "pdftotext spliced a page footer INTO a quotation and a faithful "
             "quotation carrying it returned not_found against its own source, a "
             "BLOCKING finding against correctly quoted text (_strip_page_footers, "
-            "Gamez brief, 2026-08-10). Note the shape that defeats the obvious guard: two "
+            "a real filing, 2026-08-10). Note the shape that defeats the obvious guard: two "
             "marks lost leaves an EVEN count, so a parity check passes on exactly "
             "the documents that are wrong. "
             "IT IS NOT REACHING THE CHECKER TODAY, AND NOT BECAUSE ANYTHING STOPS "

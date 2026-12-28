@@ -25,8 +25,8 @@ PLANTED = [
 
 #: Stamps the strip removed before this change, and still removes.
 STAMPS = [
-    "Case 1:26-cv-00297-KES-EPG   Document 12   Filed 03/03/26   Page 1 of 10",
-    "Case 1:26-cv-00297-KES-EPG   Doc 12 Filed 03/03/26 Page 1 of 10",
+    "Case 1:26-cv-00123-ABC-DEF   Document 12   Filed 03/03/26   Page 1 of 10",
+    "Case 1:26-cv-00123-ABC-DEF   Doc 12 Filed 03/03/26 Page 1 of 10",
     "Case: 25-70015   Document: 23   Page: 47   Date Filed: 01/02/2026",
     "Case 1:20-cv-01234 Document 5-2 Filed 01/02/20 Page 3 of 9",
     "Case: 21-1234 Document: 00117234 Page: 7 Date Filed: 01/02/2021 Entry ID: 6432111",

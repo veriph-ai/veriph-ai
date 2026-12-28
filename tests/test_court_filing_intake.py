@@ -1,7 +1,7 @@
 """Pleading-paper intake: strip the furniture, and only when it is there.
 
-Found 2026-08-10 processing a real filing. Raw `pdftotext` output for
-*Gamez v. County of Fresno* ECF 12 is 51,258 characters, of which **more than
+Found 2026-08-10 processing a real filing. Raw `pdftotext` output for it
+is 51,258 characters, of which **more than
 half is left-gutter and CM/ECF page stamps**. Without stripping, the text
 mis-segments and half the document is effectively lost — silently. That is a
 rule-1 failure with a client's brief on the line.
@@ -35,7 +35,7 @@ from beacon.textutil import (
 
 PLEADING = "\n".join(
     [
-        " " * 69 + "Case 1:26-cv-00297-KES-EPG   Document 12   Filed 03/03/26   Page 1 of 10",
+        " " * 69 + "Case 1:26-cv-00123-ABC-DEF   Document 12   Filed 03/03/26   Page 1 of 10",
         "",
         " " * 65 + "1 Plaintiff opposes the motion for a more definite statement.",
         " " * 67 + "The complaint is intelligible on its face.",
@@ -54,7 +54,7 @@ class TestDetection:
         assert report["chars_after"] < report["chars_before"]
         # The substance survives; the furniture does not.
         assert "Destfino v. Reiswig, 630 F.3d 952, 958" in out
-        assert "Case 1:26-cv-00297" not in out
+        assert "Case 1:26-cv-00123" not in out
         assert not any(ln.startswith("    ") for ln in out.splitlines())
 
     @pytest.mark.parametrize(
@@ -126,7 +126,7 @@ class TestGutterColumnAnchoring:
 
     def _pleading(self, *body: str, right_align: bool = False) -> str:
         lines = [
-            " " * 69 + "Case 1:26-cv-00297-KES-EPG   Document 12   "
+            " " * 69 + "Case 1:26-cv-00123-ABC-DEF   Document 12   "
             "Filed 03/03/26   Page 1 of 10"
         ]
         for i in range(1, 25):
@@ -174,7 +174,7 @@ class TestStampsDoNotTriggerGutterStripping:
 
     def test_stamp_alone_does_not_strip_the_gutter(self):
         text = (
-            " " * 69 + "Case 1:26-cv-00297-KES-EPG   Document 12   "
+            " " * 69 + "Case 1:26-cv-00123-ABC-DEF   Document 12   "
             "Filed 03/03/26   Page 1 of 10\n\n"
             "The County moves for a more definite statement.\n"
             "            This paragraph is indented for emphasis only.\n"
@@ -186,7 +186,7 @@ class TestStampsDoNotTriggerGutterStripping:
         assert report["gutter_stripped"] is False, (
             "one stamp triggered the destructive gutter transform"
         )
-        assert "Case 1:26-cv-00297" not in out
+        assert "Case 1:26-cv-00123" not in out
         assert "            This paragraph is indented" in out, (
             "indentation was destroyed on a document with no gutter"
         )
@@ -197,7 +197,7 @@ class TestSequenceDiscriminatesLineNumbersFromBodyText:
 
     Measured on the real filing: **179 numbered lines at column 64
     and 11 continuation lines at exactly that same column.** Those 11 happen not
-    to begin with a number 1-29, so the column fix survived `gamez-ecf12.txt` on
+    to begin with a number 1-29, so the column fix survived that text on
     content, not on geometry. A continuation line reading `28 U.S.C. § 1927` — the
     sanctions statute these briefs cite — sat one word away from being destroyed.
 
@@ -206,7 +206,7 @@ class TestSequenceDiscriminatesLineNumbersFromBodyText:
     """
 
     def _filing(self, interlopers: list[str], col: int = 64) -> str:
-        lines = [" " * 69 + "Case 1:26-cv-00297-KES-EPG   Doc 12 Filed 03/03/26 Page 1 of 10"]
+        lines = [" " * 69 + "Case 1:26-cv-00123-ABC-DEF   Doc 12 Filed 03/03/26 Page 1 of 10"]
         lines += [" " * col + f"{i} Argument line {i}." for i in range(1, 15)]
         lines += [" " * col + x for x in interlopers]
         lines += [" " * col + f"{i} Further argument {i}." for i in range(15, 25)]
@@ -241,7 +241,7 @@ class TestSequenceDiscriminatesLineNumbersFromBodyText:
         sloppy, and it would appear on every double-spaced filing.
         """
         text = "\n".join(
-            [" " * 69 + "Case 1:26-cv-00297-KES-EPG   Doc 12 Filed 03/03/26 Page 1 of 10"]
+            [" " * 69 + "Case 1:26-cv-00123-ABC-DEF   Doc 12 Filed 03/03/26 Page 1 of 10"]
             + [" " * 64 + f"{i} Argument line {i}." for i in range(1, 28, 2)]
         )
         out, report = strip_court_filing_furniture(text)
@@ -265,7 +265,7 @@ class TestGutterColumnIsLeftmostNotModal:
     """
 
     def test_quoted_statute_does_not_capture_the_gutter(self):
-        lines = [" " * 69 + "Case 1:26-cv-00297-KES-EPG   Doc 12 Filed 03/03/26 Page 1 of 10"]
+        lines = [" " * 69 + "Case 1:26-cv-00123-ABC-DEF   Doc 12 Filed 03/03/26 Page 1 of 10"]
         lines += [" " * 20 + f"{i} The statute provides as follows:" for i in range(1, 4)]
         lines += [" " * 30 + f"{j} subsection {j} text of the statute." for j in range(1, 11)]
         lines += [" " * 20 + f"{i} See 18 F.4th 1091 for application." for i in range(4, 7)]
@@ -279,7 +279,7 @@ class TestGutterColumnIsLeftmostNotModal:
 
     def test_right_aligned_cluster_is_treated_as_one_gutter(self):
         """64 and 65 in the real filing are one gutter, not two columns."""
-        lines = [" " * 69 + "Case 1:26-cv-00297-KES-EPG   Doc 12 Filed 03/03/26 Page 1 of 10"]
+        lines = [" " * 69 + "Case 1:26-cv-00123-ABC-DEF   Doc 12 Filed 03/03/26 Page 1 of 10"]
         lines += [
             " " * (65 if i < 10 else 64) + f"{i} Argument line {i}." for i in range(1, 25)
         ]
@@ -308,7 +308,7 @@ class TestEveryRemovalIsLogged:
     """
 
     def _pleading(self, extra: list[str] | None = None) -> str:
-        lines = [" " * 69 + "Case 1:26-cv-00297-KES-EPG   Doc 12 Filed 03/03/26 Page 1 of 10"]
+        lines = [" " * 69 + "Case 1:26-cv-00123-ABC-DEF   Doc 12 Filed 03/03/26 Page 1 of 10"]
         lines += [" " * 64 + f"{i} Argument line {i}." for i in range(1, 20)]
         lines += [" " * 64 + x for x in (extra or [])]
         return "\n".join(lines)
@@ -370,7 +370,7 @@ class TestSuspectRemovalsAuditsTheLog:
 
     def test_flags_a_removal_that_orphaned_a_citation(self):
         text = "\n".join(
-            [" " * 69 + "Case 1:26-cv-00297-KES-EPG   Doc 12 Filed 03/03/26 Page 1 of 10"]
+            [" " * 69 + "Case 1:26-cv-00123-ABC-DEF   Doc 12 Filed 03/03/26 Page 1 of 10"]
             + [" " * 64 + f"{i} Argument line {i}." for i in range(1, 20)]
             + [" " * 64 + "20 F.4th 1091 (9th Cir. 2021) is instructive."]
         )
@@ -385,7 +385,7 @@ class TestSuspectRemovalsAuditsTheLog:
     def test_ordinary_removals_are_not_flagged(self):
         """The control. A scanner that flags everything queues nothing useful."""
         text = "\n".join(
-            [" " * 69 + "Case 1:26-cv-00297-KES-EPG   Doc 12 Filed 03/03/26 Page 1 of 10"]
+            [" " * 69 + "Case 1:26-cv-00123-ABC-DEF   Doc 12 Filed 03/03/26 Page 1 of 10"]
             + [" " * 64 + f"{i} Argument line {i}." for i in range(1, 20)]
         )
         _, report = strip_court_filing_furniture(text)
@@ -401,8 +401,8 @@ class TestSuspectRemovalsAuditsTheLog:
 class TestPageFootersAreRemoved:
     """A page footer inside a quotation is a false-accusation vector.
 
-    ⚠️ Measured on the Gamez brief: `pdftotext` spliced
-    `"repleading is not / -4- / PLAINTIFF ELIO GAMEZ'S OPPOSITION TO…"` into a
+    ⚠️ Measured on a real filing: `pdftotext` spliced
+    `"repleading is not / -4- / PLAINTIFF ALAN HOLLIS'S OPPOSITION TO…"` into a
     captured quotation. A **faithful** quotation carrying that footer returns
     `not_found` against its source — a BLOCKING finding against correctly quoted
     text. It did not fire on this brief only because those quotations happened to
@@ -417,7 +417,7 @@ class TestPageFootersAreRemoved:
     """
 
     def _filing(self, pages: int = 4) -> str:
-        out = [" " * 69 + "Case 1:26-cv-00297-KES-EPG   Doc 12 Filed 03/03/26 Page 1 of 10"]
+        out = [" " * 69 + "Case 1:26-cv-00123-ABC-DEF   Doc 12 Filed 03/03/26 Page 1 of 10"]
         n = 1
         for page in range(1, pages + 1):
             for _ in range(6):
@@ -459,7 +459,7 @@ class TestPageFootersAreRemoved:
     def test_a_document_without_page_markers_is_untouched(self):
         """The control: repetition alone must not trigger removal."""
         text = "\n".join(
-            [" " * 69 + "Case 1:26-cv-00297-KES-EPG   Doc 12 Filed 03/03/26 Page 1 of 10"]
+            [" " * 69 + "Case 1:26-cv-00123-ABC-DEF   Doc 12 Filed 03/03/26 Page 1 of 10"]
             + [" " * 64 + f"{i} The same sentence repeated verbatim here." for i in range(1, 12)]
         )
         out, report = strip_court_filing_furniture(text)
@@ -509,9 +509,9 @@ class TestStampShapes:
     # (label, text) — every one observed in the corpus or in the suite above.
     CORPUS_STAMPS = [
         ("district, intact on one line",
-         "Case 1:26-cv-00297-KES-EPG   Document 12   Filed 03/03/26   Page 1 of 10"),
+         "Case 1:26-cv-00123-ABC-DEF   Document 12   Filed 03/03/26   Page 1 of 10"),
         ("district, bare 'Doc N' spelling",
-         "Case 1:26-cv-00297-KES-EPG   Doc 12 Filed 03/03/26 Page 1 of 10"),
+         "Case 1:26-cv-00123-ABC-DEF   Doc 12 Filed 03/03/26 Page 1 of 10"),
         ("district, shredded across blank lines",
          "Case 2:26-cv-01952-JNW\n\nDocument 19\n\nFiled 07/16/26\n\nPage 18 of 29"),
         ("appellate, intact on one line",

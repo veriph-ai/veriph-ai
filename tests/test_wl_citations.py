@@ -1,7 +1,6 @@
 """Westlaw citations must be seen, and a miss must not read as fabrication.
 
-Found 2026-08-10 running the gate over a real filed brief (*Gamez v. County of
-Fresno*, ECF 12). The court enumerated three non-existent cases; **all three were
+Found 2026-08-10 running the gate over a real filed brief. The court enumerated three non-existent cases; **all three were
 cited as `YYYY WL NNNNNNN` and all three were invisible** — not flagged, not
 abstained, never extracted. `CITATION_RE` matches a fixed reporter list, and WL is
 a database identifier rather than a reporter.
@@ -29,39 +28,39 @@ import pytest
 from beacon.extract import extract_citations, is_wl_citation, normalize_citation
 from beacon.groundtruth.courtlistener import CourtListenerSource
 
-#: The three fabricated cases, exactly as the brief cites them.
-GAMEZ_FABRICATED = ["2023 WL 2760322", "2021 WL 5033507", "2016 WL 3648961"]
+#: Three made-up numbers in the form in which that brief cites its fabricated cases.
+FABRICATED = ["2023 WL 1234567", "2021 WL 2345678", "2016 WL 3456789"]
 
 
 class TestExtraction:
-    @pytest.mark.parametrize("citation", GAMEZ_FABRICATED)
+    @pytest.mark.parametrize("citation", FABRICATED)
     def test_normalises(self, citation):
         base, short = normalize_citation(citation)
         assert base == citation
         assert short is False
 
     def test_pincite_is_stripped(self):
-        base, _ = normalize_citation("2021 WL 5033507, at *2")
-        assert base == "2021 WL 5033507"
+        base, _ = normalize_citation("2021 WL 2345678, at *2")
+        assert base == "2021 WL 2345678"
 
     def test_scanner_finds_them_in_prose(self):
         """The fix that actually mattered — normalize alone left them invisible."""
         text = (
-            "Similarly, in Griffin v. Cnty. of Humboldt, 2023 WL 2760322, at *2 "
+            "Similarly, in Hollis v. Cnty. of Pemberwick, 2023 WL 1234567, at *2 "
             "(N.D. Cal. Apr. 3, 2023), the court emphasized that Rule 12(e) is "
             "intended to remedy unintelligible pleadings."
         )
         found = {a.citation for a in extract_citations(text)}
-        assert "2023 WL 2760322" in found
+        assert "2023 WL 1234567" in found
 
     def test_reporter_and_wl_coexist_in_one_passage(self):
         text = (
             "See Destfino v. Reiswig, 630 F.3d 952, 958 (9th Cir. 2011); "
-            "Holmes v. City of San Diego, 2016 WL 3648961, at *3 (S.D. Cal. 2016)."
+            "Quillfeather v. City of Ondarra, 2016 WL 3456789, at *3 (S.D. Cal. 2016)."
         )
         found = {a.citation for a in extract_citations(text)}
         assert "630 F.3d 952" in found
-        assert "2016 WL 3648961" in found
+        assert "2016 WL 3456789" in found
 
     @pytest.mark.parametrize(
         "not_wl", ["630 F.3d 952", "347 U.S. 483", "Id. at 12", "492 F.3d at 466"]
@@ -85,11 +84,11 @@ class TestVerdict:
         return CourtListenerSource(local_authoritative=True)
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("citation", GAMEZ_FABRICATED)
+    @pytest.mark.parametrize("citation", FABRICATED)
     async def test_unresolved_wl_is_a_coverage_gap_not_a_fabrication(
         self, source, citation
     ):
-        """Court-confirmed fabrications, and still not FLAGGED.
+        """The form of court-confirmed fabrications, and still not FLAGGED.
 
         This looks like under-detection and is deliberate. The same evidence — a
         WL cite absent from a partial index — is produced by a fabricated case and
@@ -104,7 +103,7 @@ class TestVerdict:
 
     @pytest.mark.asyncio
     async def test_reason_names_the_coverage_and_asks_for_verification(self, source):
-        resolution = await source.resolve("2023 WL 2760322")
+        resolution = await source.resolve("2023 WL 1234567")
         reason = resolution.unavailable_reason or ""
 
         assert "unpublished" in reason.lower()

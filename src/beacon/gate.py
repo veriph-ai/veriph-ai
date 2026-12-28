@@ -1227,8 +1227,8 @@ def default_registry() -> CheckRegistry:
     registry.register(CitationExistenceCheck())
     # ⚠️ **QuoteIntegrityCheck was implemented, tested by hand, and registered
     # NOWHERE** until 2026-08-10. It is the only check that catches a fabricated
-    # quotation attributed to a real, correctly-cited case — the Destfino defect
-    # in the Gamez brief, and the one the court's own order treats as most
+    # quotation attributed to a real, correctly-cited case — a defect
+    # in a real filing, and the one the court's own order treats as most
     # serious, because existence checking sails straight past it.
     #
     # The smoke test reported "1 of 4 detected". That 1 came from instantiating

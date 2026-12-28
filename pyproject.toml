@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "veriph-ai"
-version = "1.2.1"
+version = "1.2.2"
 description = "Independent verification layer for AI-generated legal work product"
 readme = "PYPI.md"
 # Capped at 3.12: fast-diff-match-patch (an eyecite dependency) ships no binary wheel for
@@ -67,6 +67,8 @@ exclude = [
     "/toolkit",
     "/release",
     "/scripts/build_release_tree.py",
+    "/scripts/preflight.sh",
+    "/tests/test_no_real_filing_is_named.py",
     "/tests/test_release_tree.py",
     "/tests/test_release_tree_leave_out_check.py",
     "/docs/OPEN-DECISION-name-mismatch-determination.md",

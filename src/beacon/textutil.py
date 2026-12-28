@@ -430,7 +430,7 @@ _STAMP_DOCKET = r"""
     (?:USCA\d*\s+)?                                     # USCA11 Case: / USCA Case #
     Case\s*[:#]?\s*(?:No\.?\s*)?
     (?:
-        \#?\d+:\d+-[a-z]{1,4}-\d+(?:-[A-Za-z]{1,6})*    # 1:26-cv-00297-KES-EPG
+        \#?\d+:\d+-[a-z]{1,4}-\d+(?:-[A-Za-z]{1,6})*    # 1:26-cv-00123-ABC-DEF
       | \#?\d{2}-\d{3,6}                                # 25-70015
     )
 """
@@ -597,7 +597,7 @@ def _gutter_column(lines: list[str]) -> int | None:
         return None
 
     # Cluster adjacent columns: pleading paper right-aligns its numbers, so "1"
-    # and "10" sit one apart. In gamez-ecf12.txt that is 179 lines at 64 and 87
+    # and "10" sit one apart. In the text of a real filing that is 179 lines at 64 and 87
     # at 65 — one gutter, two columns.
     clusters: list[list[int]] = []
     for col in sorted(widths):
@@ -631,7 +631,7 @@ def _in_sequence(
     """Does `n` continue a line-number sequence, or is it body text?
 
     **The column check alone is not enough**, and the real filing proves it:
-    `gamez-ecf12.txt` has 179 numbered lines at column 64 and **11 continuation
+    its text has 179 numbered lines at column 64 and **11 continuation
     lines sitting at exactly that same column**. Those 11 happen not to begin with
     a number 1-29 — so the column fix held on this sample by luck of content, not
     by geometry. A continuation line reading `28 U.S.C. § 1927` (the sanctions
@@ -693,8 +693,8 @@ def _strip_page_footers(lines: list[str]) -> tuple[list[str], list[str]]:
     """Remove `-N-` page markers and the caption block repeated beneath them.
 
     ⚠️ **A page footer inside a quotation is a false-accusation vector.** Measured
-    2026-08-10 on the Gamez brief: `pdftotext` spliced
-    `"repleading is not\n-4-\nPLAINTIFF ELIO GAMEZ'S OPPOSITION TO..."` into a
+    2026-08-10 on a real filing: `pdftotext` spliced
+    `"repleading is not\n-4-\nPLAINTIFF ALAN HOLLIS'S OPPOSITION TO..."` into a
     captured quotation. A *faithful* quotation carrying that footer returns
     `not_found` against its source — a BLOCKING finding against correctly quoted
     text. It did not fire on this brief only because those quotations happened to
@@ -750,7 +750,7 @@ def suspect_removals(report: dict[str, object]) -> list[tuple[int, str]]:
     wrapped-statute lines for a human to dismiss in seconds.
 
     Use it to *establish* that N1 did not fire on a document, rather than
-    asserting it. On `gamez-ecf12.txt` it returns the two wrapped-`42` lines and
+    asserting it. On the text of that filing it returns the two wrapped-`42` lines and
     nothing else.
     """
     return [

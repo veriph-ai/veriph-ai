@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.2
+
+Release 1.2.2 changes words only. Checking works as in 1.2.1.
+
+- **An example no longer names the court filing it comes from.** One row of the coverage statement, which the verification record and the internal summary print and the MCP check sends with each reply, and one field description in the JSON schema now say "a real filing". The short hash of the statement in the record's header changes with the words. Comments and tests in the source say the same.
+- **`scripts/preflight.sh` is no longer in the source package.** It needs files that the package does not hold, so it could not run there.
+
 ## 1.2.1
 
 Release 1.2.1 fixes the Word report and one Word comment. Checking, the terminal and JSON output work as in 1.2.

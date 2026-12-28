@@ -104,5 +104,5 @@ async def test_a_reporter_eyecite_does_not_rewrite_is_sent_as_written() -> None:
 
 def test_neutral_and_westlaw_citations_are_never_rewritten() -> None:
     """"2007 ND 20" must not become the North Dakota Reports' "N.D."."""
-    for base in ("2007 ND 20", "2010 OK 20", "2015 ME 12", "2020 OK CIV APP 5", "2023 WL 2760322"):
+    for base in ("2007 ND 20", "2010 OK 20", "2015 ME 12", "2020 OK CIV APP 5", "2023 WL 1234567"):
         assert CourtListenerSource._query_form(base) == base

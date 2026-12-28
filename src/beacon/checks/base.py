@@ -192,7 +192,7 @@ class Check(ABC):
         about_citation: str | None = None,
     ) -> Finding:
         # The reason goes in the SUMMARY, not only the basis. Seven of these
-        # appeared in one Gamez run reading "Check not applicable to this claim"
+        # appeared in one run on a real filing, reading "Check not applicable to this claim"
         # — identical, uninformative, and indistinguishable from each other in a
         # scanned list. A reader who reads only summaries learns nothing, and
         # here it is seven lines of nothing.

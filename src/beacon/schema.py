@@ -519,8 +519,8 @@ class Claim(BaseModel):
         default_factory=list,
         description=(
             "EVERY quotation in this claim, in document order. ⚠️ Checking only "
-            "the first was a live defect: both fabricated Destfino quotations in "
-            "the Gamez brief sit in ONE sentence, and the second produced no "
+            "the first was a live defect: both fabricated quotations of one case in "
+            "a real filing sit in ONE sentence, and the second produced no "
             "finding of any kind. A sentence quoting once genuinely and once "
             "falsely, fabrication second, read clean."
         ),

@@ -40,7 +40,7 @@ import pytest
 from beacon.groundtruth.courtlistener import CourtListenerSource
 
 #: A citation to a real unpublished decision the corpus does not hold.
-UNPUBLISHED = "2021 WL 5033507"
+UNPUBLISHED = "2021 WL 2345678"
 
 
 def _stub(source: CourtListenerSource, payload, status: int = 200) -> None:
@@ -194,7 +194,7 @@ class TestLocalStorePathIsInTheParityMatrix:
 
     ⚠️ Before this class, **no test anywhere in the suite constructed a source
     with a `local_store`** — zero occurrences. `_resolve_local` is the path the
-    Gamez smoke test and any on-prem deployment exercise, and it carried its own
+    smoke test on a real filing and any on-prem deployment exercise, and it carried its own
     duplicated copies of all three guards, outside the parity matrix and outside
     the inspection test.
 

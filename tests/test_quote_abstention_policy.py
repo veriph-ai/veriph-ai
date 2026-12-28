@@ -368,7 +368,7 @@ class TestAnAbstentionIsNotAClearance:
         Until 2026-09-14 condition 1 abstained here: one quotation, no coverage evidence,
         structurally unaccusable. Condition 1 was dropped after both corpus-side
         candidates were tested and rejected. A fabricated quotation from a case cited once
-        is now ACCUSED — which is what recovers the Gamez brief and what re-exposes the
+        is now ACCUSED — which is what recovers a real filing and what re-exposes the
         corpus-coverage share of the >=87% false-accusation measurement.
         """
         findings = _run([_claim("c1", FABRICATED, ["111 F.3d 1"])], {"111 F.3d 1": OPINION_A})
